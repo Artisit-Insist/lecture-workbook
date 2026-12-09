@@ -131,7 +131,7 @@ def strip(lab, no):
             % (no, inline(lab["title"]), mn, goal))
 
 
-def slide_html(p, e, deck_title, strip_html, ctx, secno=0):
+def slide_html(p, e, deck_title, strip_html, ctx, secno=0, org=""):
     dk = " dk" if p["kind"] in ("title", "section") else ""
     hd = ""
     if p["kicker"] or p["title"] or p["kind"] == "section":
@@ -144,9 +144,10 @@ def slide_html(p, e, deck_title, strip_html, ctx, secno=0):
             hd += '<h2 class="s-ttl">' + inline(p["title"]) + "</h2>"
         hd += "</div>"
     bd = '<div class="s-bd">' + "".join(block(b, ctx) for b in p["blocks"]) + strip_html + "</div>"
+    org_html = '<p class="s-org">' + esc(org) + "</p>" if org else ""
     src = '<div class="s-src">' + inline(p["src"]) + "</div>" if p["src"] else ""
     ft = '<div class="s-ft"><span class="s-deck">%s</span><span class="s-pg">%d</span></div>' % (inline(deck_title), e["pg"])
-    return '<section class="slide%s" id="%s" data-n="%d" hidden>%s%s%s%s</section>' % (dk, e["id"], e["n"], hd, bd, src, ft)
+    return '<section class="slide%s" id="%s" data-n="%d" hidden>%s%s%s%s%s</section>' % (dk, e["id"], e["n"], hd, bd, src, org_html, ft)
 
 
 def lab_html(p, e, ctx):
@@ -212,14 +213,17 @@ def render(deck):
     pages, ctx = deck["pages"], Ctx()
     seq, parts, secs = build_seq(pages)
     title = deck["meta"]["title"]
-    slides, labs = [], []
+    slides, labs, org_done = [], [], False
     for i, (p, e) in enumerate(zip(pages, seq)):
         if p["t"] == "s":
+            org = ""
+            if p["kind"] == "title" and not org_done:
+                org, org_done = deck["meta"].get("org", ""), True
             nl = next_lab(pages, i) if p["lab_strip"] else None
             nl_no = ""
             if nl is not None:
                 nl_no = next(x["no"] for x in seq[i + 1:] if x["t"] == "l")
-            slides.append(slide_html(p, e, title, strip(nl, nl_no) if nl is not None else "", ctx, secs.get(i, 0)))
+            slides.append(slide_html(p, e, title, strip(nl, nl_no) if nl is not None else "", ctx, secs.get(i, 0), org))
         else:
             labs.append(lab_html(p, e, ctx))
     return {"seq": seq, "parts": parts, "slides_html": "\n".join(slides), "labs_html": "\n".join(labs),

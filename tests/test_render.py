@@ -120,6 +120,20 @@ class RenderTest(unittest.TestCase):
         self.assertEqual(x["images"], ["assets/x.png"])
         self.assertIn('<figure class="c-img"><img src="assets/x.png" alt="그림"><figcaption>캡션</figcaption></figure>', x["slides_html"])
 
+    def test_org_on_first_title_only(self):
+        md = "<!-- workbook\nid: a\norg: 가상교육청 · 2026.12.03\n-->\n\n<!-- title -->\n# 가\n\n---\n\n<!-- title -->\n# 나\n\n---\n\n<!-- section -->\n# 다\n\n---\n\n## 라\n"
+        secs = render(parse(md))["slides_html"].split("</section>")
+        self.assertEqual(secs[0].count('class="s-org"'), 1)
+        self.assertIn('<p class="s-org">가상교육청 · 2026.12.03</p><div class="s-ft">', secs[0])
+        self.assertEqual("".join(secs[1:]).count("s-org"), 0)
+
+    def test_org_empty_none(self):
+        self.assertNotIn("s-org", render(parse("<!-- title -->\n# 가\n"))["slides_html"])
+
+    def test_org_escaped(self):
+        x = render(parse('<!-- workbook\nid: a\norg: <b>&"\n-->\n\n<!-- title -->\n# 가\n'))
+        self.assertIn('<p class="s-org">&lt;b&gt;&amp;&quot;</p>', x["slides_html"])
+
     def test_no_labs(self):
         x = render(parse(NOLAB))
         self.assertEqual(x["labs_html"], "")
