@@ -8,10 +8,13 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from wb_parse import parse, parse_meta, split_pages, cut_notes  # noqa: E402
+from wb_parse import parse, parse_meta, split_pages, cut_notes, LAB_MARK, KIND_MARK  # noqa: E402
 
 NUM_UNIT = re.compile(r"\d[\d,.]*\s*(%|명|원|배|건|억|만)")
 ERR, WARN = "오류", "경고"
+LAB_MD = re.compile(r"^(\^\s|>\s?|\s*[-*]\s|\s*\d+\.\s|\s*\|)")  # 실습 장에서는 해석하지 않아 글자 그대로 보이는 문법
+LAB_OK = "실습 장에는 #, ##, 목표:, 결과물:, 문단, ```copy·```type 블록, - [ ] 확인, 이미지, @file 만 씁니다"
+INK = "0B0B0F"  # 강조색 위에 올라가는 글자색(styles.css 의 --ink)
 
 
 def inside(base, rel):
@@ -52,18 +55,45 @@ def walk(blocks):
             yield b
 
 
-def note_pages(md):
-    """원문에서 `???` 노트가 있는 장 번호들. parse와 같은 방식으로 장을 센다."""
+def raw_pages(md):
+    """(장 번호, 원래 줄들, 노트를 뺀 줄들). parse와 같은 방식으로 장을 센다."""
     _, body = parse_meta(md.replace("\r\n", "\n"), [])
-    found, n = [], 0
+    n = 0
     for chunk in split_pages(body.split("\n")):
         kept = cut_notes(chunk)
         if not any(x.strip() for x in kept):
             continue
         n += 1
-        if len(kept) < len(chunk):
-            found.append(n)
-    return found
+        yield n, chunk, kept
+
+
+def note_pages(md):
+    """원문에서 `???` 노트가 있는 장 번호들."""
+    return [n for n, chunk, kept in raw_pages(md) if len(kept) < len(chunk)]
+
+
+def bad_marks(md):
+    """첫 줄이 <!-- 로 시작하는데 아는 표시가 아닌 장: [(장 번호, 그 줄)]. 오타 난 실습 표시는 교안 장이 되어 글자로 보인다."""
+    out = []
+    for n, _, kept in raw_pages(md):
+        first = next(x.strip() for x in kept if x.strip())
+        if first.startswith("<!--") and not (LAB_MARK.match(first) or KIND_MARK.match(first)):
+            out.append((n, first))
+    return out
+
+
+def luminance(rrggbb):
+    """WCAG 상대 휘도."""
+    def ch(v):
+        v /= 255
+        return v / 12.92 if v <= 0.03928 else ((v + 0.055) / 1.055) ** 2.4
+    r, g, b = (ch(int(rrggbb[i:i + 2], 16)) for i in (0, 2, 4))
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+def contrast(a, b):
+    la, lb = sorted((luminance(a), luminance(b)), reverse=True)
+    return (la + 0.05) / (lb + 0.05)
 
 
 def lint(folder, md=None):
@@ -83,6 +113,16 @@ def lint(folder, md=None):
         add(ERR, w["page"], w["msg"])
     for n in note_pages(text):
         add(WARN, n, "노트(???)는 만들어진 페이지에 들어가지 않습니다.")
+    for n, line in bad_marks(text):
+        add(ERR, n, "'%s' 는 알 수 없는 표시라 교안 장이 되고 글자 그대로 보입니다. 실습 장은 <!-- lab 10분 --> 처럼 "
+                    "소문자 lab, 콜론 없이, 분은 정수로 씁니다(그 밖에 <!-- title -->, <!-- section -->)." % line)
+
+    accent = deck["meta"].get("accent", "")
+    if accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
+        add(WARN, 0, "accent '%s' 는 #RRGGBB 꼴이 아니라 쓰이지 않을 수 있습니다(예: accent: #F5C542, 뒤에 설명을 붙이지 않습니다)." % accent)
+    elif accent and contrast(accent[1:], INK) < 4.5:
+        add(WARN, 0, "accent %s 가 너무 어두워 그 위의 검은 글자(버튼·단계 번호)가 잘 안 보입니다(대비 %.1f, 4.5 이상 필요). "
+                     "밝은 색을 쓰세요." % (accent, contrast(accent[1:], INK)))
 
     labs = [i for i, p in enumerate(pages) if p["t"] == "l"]
     if not labs:
@@ -125,9 +165,19 @@ def lint(folder, md=None):
                 add(WARN, n, "실습에 권장 시간이 없습니다(<!-- lab 12분 -->).")
             for f in p["files"]:
                 check_file(n, folder / "files", f, "내려받기 파일")
+                path = inside(folder / "files", f)
+                if f.lower().endswith(".csv") and path and path.is_file():
+                    try:
+                        path.read_bytes().decode("utf-8")
+                    except UnicodeDecodeError:
+                        add(WARN, n, "내려받기 파일 '%s' 가 UTF-8이 아닙니다. 맥·구글 시트 등에서 한글이 깨질 수 있으니 "
+                                     "UTF-8로 저장하세요." % f)
             for it in items:
                 if it["k"] == "img":
                     check_file(n, folder, it["src"], "이미지")
+                elif it["k"] == "text" and LAB_MD.match(it["text"]):
+                    add(ERR, n, "실습 장에서는 이 줄이 해석되지 않고 글자 그대로 보입니다: '%s'. %s."
+                        % (it["text"].split("\n")[0].strip(), LAB_OK))
 
     res.sort(key=lambda r: (r["page"], r["level"] != ERR))  # 정렬은 안정적이라 같은 장·수준은 발견 순
     return res

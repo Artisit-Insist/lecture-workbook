@@ -163,6 +163,67 @@ class GoodFixturesTest(Base):
                     self.assertTrue(any(w in e["msg"] for w in ("목표", "결과물", "프롬프트")), e)
 
 
+class FinalRulesTest(Base):
+    """마지막 검토에서 나온 규칙: 실습 장의 마크다운, 표시 오타, 강조색."""
+    def run_md(self, body, head=HEAD, **kw):
+        return lint(self.deck(head + body, **kw))
+
+    def test_lab_markdown_is_error(self):
+        for ln in ("1. 첫 단계", "- 목록", "* 목록", "> 인용", "| a | b |", "- [x] 끝냄", "^ 라벨", "  - 들여 쓴 목록"):
+            with self.subTest(ln):
+                r = self.run_md(LAB + "\n" + ln + "\n")
+                hit = self.find(r, "실습 장에서는", "오류", 1)
+                self.assertTrue(hit, r)
+                self.assertIn("- [ ]", hit[0]["msg"])  # 쓸 수 있는 것을 알려 준다
+
+    def test_lab_allowed_syntax_is_clean(self):
+        ok = LAB + "\n## 단계\n\n문단입니다.\n둘째 줄.\n\n```type\n- 목록처럼 보여도 펜스 안\n```\n\n- [ ] 확인\n"
+        self.assertFalse(self.find(self.run_md(ok), "실습 장에서는"))
+
+    def test_slide_markdown_is_not_flagged(self):
+        r = self.run_md("## 장\n\n1. 하나\n- 둘\n> 셋\n\n---\n\n" + LAB)
+        self.assertFalse(self.find(r, "실습 장에서는"))
+
+    def test_marker_typos_are_errors(self):
+        for mark in ("<!-- Lab 10분 -->", "<!-- lab 1.5분 -->", "<!-- lab: 10분 -->", "<!-- lab 10min -->", "<!-- 메모 -->"):
+            with self.subTest(mark):
+                r = self.run_md("## 장\n\n내용\n\n---\n\n" + mark + "\n\n# 실습\n")
+                hit = self.find(r, "<!-- lab 10분 -->", "오류", 2)
+                self.assertTrue(hit, r)
+                self.assertIn(mark, hit[0]["msg"])
+
+    def test_known_markers_are_clean(self):
+        md = "<!-- title -->\n\n# 표지\n\n---\n\n<!-- section -->\n\n# 파트\n\n---\n\n" + LAB + "\n---\n\n<!-- lab -->\n\n# 둘\n"
+        self.assertFalse(self.find(self.run_md(md), "<!-- lab 10분 -->"))
+
+    def test_dark_accent_warns(self):
+        r = self.run_md(LAB, head=HEAD.replace("-->", "accent: #1E3A8A\n-->"))
+        self.assertTrue(self.find(r, "대비", "경고", 0), r)
+        for good in ("#F5C542", "#FFFFFF"):
+            r = self.run_md(LAB, head=HEAD.replace("-->", "accent: %s\n-->" % good))
+            self.assertFalse(self.find(r, "accent"), (good, r))
+
+    def test_accent_format_warns(self):
+        for bad in ("#F5C542          (선택, 강조색)", "yellow", "#FC4"):
+            with self.subTest(bad):
+                r = self.run_md(LAB, head=HEAD.replace("-->", "accent: %s\n-->" % bad))
+                self.assertTrue(self.find(r, "#RRGGBB", "경고", 0), r)
+        self.assertFalse(self.find(self.run_md(LAB), "accent"))  # 없으면 조용히 기본색
+
+    def test_non_utf8_csv_warns(self):
+        d = self.deck(HEAD + LAB + "\n@file a.csv\n@file b.csv\n")
+        (d / "files").mkdir()
+        (d / "files" / "a.csv").write_bytes("부서,인원\n".encode("cp949"))
+        (d / "files" / "b.csv").write_bytes("부서,인원\n".encode("utf-8"))
+        r = lint(d)
+        self.assertTrue(self.find(r, "a.csv", "경고", 1), r)
+        self.assertFalse(self.find(r, "b.csv"), r)
+
+    def test_template_example_has_no_errors(self):
+        r = lint(ROOT / "template")
+        self.assertEqual([x for x in r if x["level"] == "오류"], [])
+
+
 class CliTest(Base):
     def run_cli(self, *args, cwd=None):
         return subprocess.run([sys.executable, str(ROOT / "template" / "lint.py"), *args],

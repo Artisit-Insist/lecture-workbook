@@ -12,7 +12,10 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import build  # noqa: E402
 
-CHROME = os.environ.get("CHROME", "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome")
+MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
+# 환경변수 CHROME 이 있으면 그것만 쓴다. 없으면 맥 기본 위치, 그다음 PATH 의 Chrome·Chromium
+CHROME = os.environ.get("CHROME") or (MAC_CHROME if os.path.isfile(MAC_CHROME) else next(
+    filter(None, map(shutil.which, ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"))), ""))
 SIZES = [(1280, 720), (375, 812)]
 WAIT = 60  # Chrome 을 한 번 띄워 모든 판을 마칠 때까지의 최대 초
 # 이어서 하기 점검용 저장값. selfcheck.js 의 nav.resume 과 같은 식이어야 한다
@@ -97,6 +100,7 @@ class Browser:
     def close(self):
         if self.p:
             try:
+                self.sid = None  # Browser.close 는 페이지가 아니라 브라우저에 보낸다
                 self.send("Browser.close", end=time.time() + 5)
                 self.p.wait(10)
             except Exception:
@@ -154,11 +158,14 @@ def shots(page, out):
     for old in out.glob("*.png"):
         old.unlink()
     url = page.as_uri()
-    b = Browser(limit=300)  # 장마다 찍으므로 점검보다 길게
+    b = None
     try:
+        b = Browser(limit=300)  # 장마다 찍으므로 점검보다 길게
         b.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
         for w, h in SIZES:
             b.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": w < 768})
+            if b.eval("location.protocol") == "file:":
+                b.eval("localStorage.clear()")  # 앞 크기에서 남은 위치 때문에 '이어서 하기' 알림이 찍히지 않게
             b.send("Page.navigate", {"url": url})
             while not b.eval("!!window.WB && document.readyState === 'complete'"):
                 time.sleep(0.1)
@@ -172,8 +179,13 @@ def shots(page, out):
                 name = ("s%d.png" % pg if w == 1280 else "s%d-375.png" % pg) if t == "s" else "p%s-%d.png" % (no, w)
                 png = b.send("Page.captureScreenshot", {"format": "png"})["data"]
                 (out / name).write_bytes(base64.b64decode(png))
+    except Timeout as e:
+        print("화면 찍기 중단: %s — 300초 마감" % e, file=sys.stderr)
+    except Exception as e:
+        print("화면 찍기 중단: Chrome 오류: %s" % e, file=sys.stderr)
     finally:
-        b.close()
+        if b:
+            b.close()
     print("화면 %d장 — %s" % (len(list(out.glob("*.png"))), out))
 
 
@@ -189,8 +201,9 @@ def main(argv):
         else:
             print("사용법: python3 check.py [--md 파일.md] [--shots]", file=sys.stderr)
             return 1
-    if not os.path.isfile(CHROME):
-        print("Chrome 을 찾지 못했습니다. 환경변수 CHROME 에 실행 파일 경로를 적어 주세요.", file=sys.stderr)
+    if not CHROME or not os.path.isfile(CHROME):
+        print("Chrome/Chromium 을 찾지 못해 화면 점검을 건너뜁니다(build.py·lint.py 결과는 그대로 유효). "
+              "있으면 환경변수 CHROME 에 실행 파일 경로를 적어 다시 실행하세요.", file=sys.stderr)
         return 2
     page = build(HERE, check=True, md=md)
     code = 0

@@ -28,6 +28,15 @@ def safe_read(folder, rel, what):  # folder: 이 밖으로 나가면 오류
     return p.read_bytes()
 
 
+def is_utf8(raw):
+    """UTF-8 CSV 만 내려받을 때 BOM 을 붙인다(엑셀 한글). CP949 등은 그대로 둬야 엑셀이 제대로 읽는다."""
+    try:
+        raw.decode("utf-8")
+        return True
+    except UnicodeDecodeError:
+        return False
+
+
 def mime_of(name):
     return mimetypes.guess_type(name)[0] or "application/octet-stream"
 
@@ -120,7 +129,10 @@ def build(folder, check=False, md=None):
         for h in ('src="%s"' % html.escape(src, True),):
             slides, labs = slides.replace(h, 'src="%s"' % uri), labs.replace(h, 'src="%s"' % uri)
 
-    files = {n: {"mime": mime_of(n), "b64": b64(safe_read(folder / "files", n, "내려받기 파일"))} for n in r["files"]}
+    files = {}
+    for n in r["files"]:
+        raw = safe_read(folder / "files", n, "내려받기 파일")
+        files[n] = {"mime": mime_of(n), "b64": b64(raw), "bom": n.lower().endswith(".csv") and is_utf8(raw)}
     prog, lst = progress_and_list(r["seq"], r["parts"])
 
     css = font_css() + "\n" + (folder / "styles.css").read_text(encoding="utf-8")

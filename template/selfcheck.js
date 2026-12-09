@@ -157,8 +157,30 @@
     must(WB.cur() === 0, "ArrowLeft 뒤 cur()=" + WB.cur());
     key(document.body, "End");
     must(WB.cur() === last(), "End 뒤 cur()=" + WB.cur());
-    key(document.body, "Home");
-    must(WB.cur() === 0, "Home 뒤 cur()=" + WB.cur());
+    var sl = seq().findIndex(function (e, i) { return i > 0 && e.t === "s"; });
+    if (sl > 0) {
+      WB.go(sl);
+      key(document.body, "Home");
+      must(WB.cur() === 0, "Home 뒤 cur()=" + WB.cur());
+    }
+  });
+  check("nav.lab-page-keys-scroll", async function () { // 실습 장에서는 쪽 넘김 키를 스크롤에 맡긴다
+    var n = seq().findIndex(function (e) { return e.t === "l"; });
+    if (n < 0) return "건너뜀";
+    ["PageDown", "PageUp", "Home", "End"].forEach(function (k) {
+      WB.go(n);
+      var ev = new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
+      document.body.dispatchEvent(ev);
+      must(WB.cur() === n && !ev.defaultPrevented, k + " 를 가로챔: cur()=" + WB.cur());
+    });
+    WB.go(0);
+  });
+  check("nav.korean-layout-keys", async function () { // 한글 자판: key 는 'ㅣ', code 는 KeyL
+    WB.go(0);
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ㅣ", code: "KeyL", bubbles: true, cancelable: true }));
+    must(visible($("#dl")), "한글 자판 L 로 목록이 열리지 않음");
+    key(document.body, "Escape");
+    must(!visible($("#dl")), "목록이 닫히지 않음");
   });
   check("nav.key-in-input", async function () {
     if (last() < 1) return "건너뜀";
@@ -561,6 +583,10 @@
     try { r[1].click(); } finally { document.removeEventListener("click", grab, true); }
     must(a === r[1].dataset.file, "download='" + a + "', 기대 '" + r[1].dataset.file + "'");
     must(/^blob:/.test(href), "주소가 blob 이 아님: " + href);
+    var f = JSON.parse(document.getElementById("wb-files").textContent)[a];
+    var u8 = new Uint8Array(await (await fetch(href)).arrayBuffer());
+    var hasBom = u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF;
+    must(hasBom === (f.bom === true), "BOM " + hasBom + ", 빌드 표시 bom=" + f.bom);
   });
   check("lab.keyboard", async function () {
     if (!labs().length) return "건너뜀";

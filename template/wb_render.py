@@ -186,7 +186,8 @@ def lab_html(p, e, ctx):
                 letter = chr(ord("A") + bi) if bi < 26 else str(bi + 1)
                 if k == "copy":
                     label = letter + " · 복사"
-                    btn = '<button type="button" class="btn-copy"><span class="ico" data-icon="copy"></span><span class="lbl">복사</span></button>'
+                    btn = ('<button type="button" class="btn-copy" aria-label="%s 블록 복사"><span class="ico" data-icon="copy"></span>'
+                           '<span class="lbl">복사</span></button>' % letter)
                 else:
                     label = letter + " · 직접 입력"
                     btn = '<button type="button" class="btn-typed" aria-pressed="false"><span class="lbl">입력했어요</span></button>'

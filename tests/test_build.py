@@ -107,6 +107,16 @@ class BuildTest(unittest.TestCase):
         self.assertRegex(self.h, r'data-icon="copy">[^<]*<svg[^>]*class="ico-s ico-off".*?<svg[^>]*class="ico-s ico-on"')
         self.assertNotRegex(self.h, r'<span class="ico" data-icon="\w+"></span>')
 
+    def test_bom_flag_only_for_utf8_csv(self):
+        text = (FIX / "basic.md").read_text(encoding="utf-8") + "\n@file 옛.csv\n@file d.json\n"
+        deck = make_deck(text=text)
+        (deck / "files" / "옛.csv").write_bytes("부서,인원\n".encode("cp949"))
+        (deck / "files" / "d.json").write_text('{"a": 1}', encoding="utf-8")
+        f = data(build(deck).read_text(encoding="utf-8"), "wb-files")
+        self.assertIs(f["수요조사_예시.csv"]["bom"], True)
+        self.assertIs(f["옛.csv"]["bom"], False)
+        self.assertIs(f["d.json"]["bom"], False)
+
     def test_accent_after_styles(self):
         own = self.h.index("--mark:")  # styles.css 자신의 선언이 먼저
         add = self.h.index(":root{--mark:#F5C542}")

@@ -161,8 +161,9 @@
       el.toast.appendChild(b);
     }
     el.toast.hidden = false;
+    say(text); // 화면 읽기 알림은 #sr 하나로만 (#toast 에는 role 을 두지 않는다)
     clearTimeout(toastT);
-    toastT = setTimeout(hideToast, 4500);
+    toastT = setTimeout(hideToast, act && act.label ? 12000 : 4500); // 버튼이 있으면 누를 시간을 넉넉히
   }
 
   /* ---- 서랍 ---- */
@@ -224,7 +225,10 @@
     }
     var t = ev.target;
     if (t && t.closest && (t.closest("input,textarea,select") || t.isContentEditable)) return;
-    switch (ev.key) {
+    // 실습 장은 세로로 긴 페이지라 쪽 넘김 키는 스크롤에 맡긴다
+    if (document.body.classList.contains("m-lab") && /^(PageDown|PageUp|Home|End)$/.test(ev.key)) return;
+    // 한글 자판에서도 L·F 가 되도록 자판 위치(code)도 본다
+    switch (ev.code === "KeyL" ? "l" : ev.code === "KeyF" ? "f" : ev.key) {
       case "ArrowRight": case "PageDown": go(cur + 1); break;
       case "ArrowLeft": case "PageUp": go(cur - 1); break;
       case "Home": go(0); break;
@@ -325,7 +329,6 @@
     p.catch(function () { return false; }).then(function (ok) {
       if (!ok) {
         toast("복사하지 못했습니다. 글을 직접 선택해 복사해 주세요.");
-        say("복사하지 못했습니다");
         var t = b.querySelector(".blk-t"), r = document.createRange();
         if (t) { r.selectNodeContents(t); getSelection().removeAllRanges(); getSelection().addRange(r); }
         return;
@@ -335,7 +338,6 @@
       clearTimeout(btn._wbT);
       btn._wbT = setTimeout(function () { lbl.textContent = "복사"; }, 1600);
       toast("복사했습니다. AI 도구 입력창에 붙여 넣으세요.");
-      say("복사했습니다");
       emit("copied", { el: b, lab: sec.id, i: +b.dataset.i, text: text });
     });
   }
@@ -362,7 +364,6 @@
       t.el.classList.add("is-over");
       tBtn(t, "시작");
       toast("시간이 다 됐습니다");
-      say("시간이 다 됐습니다");
       tEmit(t, "over");
     }
   }
@@ -399,12 +400,12 @@
   function download(name) {
     var f = null;
     try { f = JSON.parse(document.getElementById("wb-files").textContent)[name]; } catch (e) {}
-    if (!f || typeof f.b64 !== "string") { toast("파일을 찾지 못했습니다"); say("파일을 찾지 못했습니다"); return; }
+    if (!f || typeof f.b64 !== "string") { toast("파일을 찾지 못했습니다"); return; }
     var bin = atob(f.b64), u8 = new Uint8Array(bin.length);
     for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
     var mime = f.mime || "application/octet-stream";
-    // 글자 파일은 BOM 을 붙여 엑셀에서 한글이 깨지지 않게 (이미 있으면 그대로)
-    var bom = /^text\/|csv|json|xml/.test(mime) && !(u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF);
+    // 빌드가 UTF-8 CSV 라고 표시한 것만 BOM 을 붙인다(엑셀 한글). JSON 등은 바이트 그대로 (이미 있으면 그대로)
+    var bom = f.bom === true && !(u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF);
     var url = URL.createObjectURL(new Blob(bom ? ["﻿", u8] : [u8], { type: mime }));
     var a = document.createElement("a");
     a.href = url;
@@ -436,8 +437,8 @@
       var on3 = !pressed(b), no = labNo(sec), nx = +sec.dataset.n + 1;
       store.set("done", flip(doneList(), sec.id, on3));
       paint(sec);
-      say("실습 " + no + (on3 ? " 완료로 표시했습니다" : " 완료 표시를 풀었습니다"));
-      if (on3) toast("실습 " + no + " 완료로 표시했습니다.", nx < seq.length ? { label: "다음 →", fn: function () { go(nx); } } : null);
+      if (!on3) say("실습 " + no + " 완료 표시를 풀었습니다");
+      else toast("실습 " + no + " 완료로 표시했습니다.", nx < seq.length ? { label: "다음 →", fn: function () { go(nx); } } : null);
       emit("done", { lab: sec.id, done: on3, id: sec.id, on: on3 });
     } else if (b.matches(".t-go") && (t = tOf(sec))) tGo(t);
     else if (b.matches(".t-rst") && (t = tOf(sec))) tReset(t);
