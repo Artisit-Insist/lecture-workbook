@@ -226,6 +226,102 @@
     must(errors.length === 0, "오류: " + errors.join(" / "));
   });
 
+  /* ---- 생김새 (Task 7) ---- */
+  // 보이는 장의 모션을 끝 상태로 돌려 둔다: 올라오는 중인 transform 이 넘침 측정을 흐리지 않게
+  function settle(el) { if (el && el.getAnimations) el.getAnimations({ subtree: true }).forEach(function (a) { try { a.finish(); } catch (e) {} }); }
+  var slides = function () { return WB.seq.filter(function (e) { return e.t === "s"; }); };
+  var bg = function (el) { return getComputedStyle(el).backgroundColor; };
+  check("look.slide-fits", async function () {
+    var bad = [];
+    var ss = slides();
+    for (var i = 0; i < ss.length; i++) {
+      var e = ss[i];
+      WB.go(e.n);
+      await frame();
+      var sec = document.getElementById(e.id);
+      settle(sec);
+      var bd = sec.querySelector(".s-bd"), ft = sec.querySelector(".s-ft"), src = sec.querySelector(".s-src");
+      if (!bd || !ft) { bad.push(e.pg + "쪽: .s-bd 나 .s-ft 없음"); continue; }
+      var b = bd.getBoundingClientRect(), f = ft.getBoundingClientRect();
+      if (bd.scrollHeight > bd.clientHeight + 1) bad.push(e.pg + "쪽: 본문 세로 넘침 " + bd.scrollHeight + " > " + bd.clientHeight);
+      if (bd.scrollWidth > bd.clientWidth + 1) bad.push(e.pg + "쪽: 본문 가로 넘침 " + bd.scrollWidth + " > " + bd.clientWidth);
+      if (b.bottom > f.top + 0.5) bad.push(e.pg + "쪽: 본문 아래 끝 " + b.bottom.toFixed(1) + " 이 바닥글 위 끝 " + f.top.toFixed(1) + " 아래");
+      if (src) {
+        var s = src.getBoundingClientRect();
+        if (s.top < b.bottom - 0.5 || s.bottom > f.top + 0.5) bad.push(e.pg + "쪽: 출처 줄이 본문이나 바닥글과 겹침");
+      }
+    }
+    must(!bad.length, bad.join(" / "));
+  });
+  check("look.stage-inside", async function () {
+    var e = slides()[0];
+    if (!e) return "건너뜀";
+    WB.go(e.n);
+    await frame();
+    var s = $("#stage").getBoundingClientRect(), v = $("#view").getBoundingClientRect();
+    must(v.width > 0 && v.height > 0, "#view 크기가 0");
+    must(s.left >= v.left - 1 && s.top >= v.top - 1 && s.right <= v.right + 1 && s.bottom <= v.bottom + 1,
+      "무대 " + [s.left, s.top, s.right, s.bottom].map(Math.round) + " 가 #view " + [v.left, v.top, v.right, v.bottom].map(Math.round) + " 밖");
+  });
+  check("look.paper", async function () {
+    var ss = slides(), body = null, cover = null;
+    ss.forEach(function (e) {
+      var el = document.getElementById(e.id);
+      if (!el.classList.contains("dk")) body = body || e;
+      else if (!el.querySelector(".s-num")) cover = cover || e;
+    });
+    if (!body && !cover) return "건너뜀";
+    if (body) {
+      WB.go(body.n);
+      var c = bg(document.getElementById(body.id));
+      must(c === "rgb(250, 250, 247)", "본문 장 배경 " + c);
+    }
+    if (cover) {
+      WB.go(cover.n);
+      var d = bg(document.getElementById(cover.id));
+      must(d === "rgb(11, 11, 15)", "표지 배경 " + d);
+    }
+  });
+  check("look.lab-dark", async function () {
+    var e = labs()[0];
+    if (!e) return "건너뜀";
+    WB.go(e.n);
+    must(bg(document.body) === "rgb(14, 17, 22)", "실습일 때 body 배경 " + bg(document.body));
+    var s = slides()[0];
+    if (s) { WB.go(s.n); must(bg(document.body) !== "rgb(14, 17, 22)", "교안으로 돌아와도 body 가 어두움"); }
+  });
+  check("look.font", async function () {
+    await document.fonts.load('700 24px "Workbook Sans"');
+    await document.fonts.ready;
+    must(document.fonts.check('700 24px "Workbook Sans"') === true, "fonts.check 가 false");
+    var loaded = Array.from(document.fonts).some(function (f) {
+      return f.family.replace(/["']/g, "") === "Workbook Sans" && String(f.weight) === "700" && f.status === "loaded";
+    });
+    must(loaded, "Workbook Sans 700 이 내장 글꼴로 읽히지 않음");
+    var t = $(".slide .s-ttl");
+    if (t) must(/^"?Workbook Sans/.test(getComputedStyle(t).fontFamily), "제목 글꼴 " + getComputedStyle(t).fontFamily);
+  });
+  check("look.accent-var", async function () {
+    var want = null, sheet = document.querySelector("style").sheet, rules = sheet.cssRules, r = rules[rules.length - 1];
+    if (r && r.selectorText === ":root" && r.style.getPropertyValue("--mark")) want = r.style.getPropertyValue("--mark").trim();
+    var got = getComputedStyle(document.documentElement).getPropertyValue("--mark").trim();
+    if (!want) {
+      must(got.toUpperCase() === "#F5C542", "강조색을 주지 않았는데 --mark=" + got);
+      return "건너뜀";
+    }
+    must(got.toLowerCase() === want.toLowerCase(), "--mark=" + got + ", 기대 " + want);
+    // 변수만 있고 쓰이지 않으면 소용없다: 현재 눈금이 그 색으로 칠해지는지 본다
+    var probe = document.createElement("i");
+    probe.style.background = "var(--mark)";
+    document.body.appendChild(probe);
+    var rgb = bg(probe);
+    probe.remove();
+    WB.go(0);
+    await sleep(350); // 눈금 색은 0.2초 동안 바뀐다
+    var on = $("#prog .tk.on");
+    must(on && getComputedStyle(on, "::before").backgroundColor === rgb, "현재 눈금 색 " + (on && getComputedStyle(on, "::before").backgroundColor) + ", 강조색 " + rgb);
+  });
+
   /* ---- 실행기 ---- */
   function snapshot() {
     var pre = "wb:" + WB.meta.id + ":", s = {};

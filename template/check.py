@@ -121,15 +121,49 @@ def run_size(page, w, h):
     return results
 
 
+def shots(page, out):
+    """눈으로 보는 확인용 PNG: 교안 장마다 1280x720(s<pg>.png), 실습마다 위쪽을 두 크기로(p<no>-1280/-375.png),
+    첫 장을 375x812(s1-375.png). 모션 줄이기로 열어 끝 상태를 찍는다."""
+    import base64
+    out.mkdir(parents=True, exist_ok=True)
+    for old in out.glob("*.png"):
+        old.unlink()
+    url = page.as_uri()
+    b = Browser()
+    try:
+        b.send("Emulation.setEmulatedMedia", {"features": [{"name": "prefers-reduced-motion", "value": "reduce"}]})
+        for w, h in SIZES:
+            b.send("Emulation.setDeviceMetricsOverride", {"width": w, "height": h, "deviceScaleFactor": 1, "mobile": w < 768})
+            b.send("Page.navigate", {"url": url})
+            end = time.time() + WAIT
+            while not b.eval("!!window.WB && document.readyState === 'complete'") and time.time() < end:
+                time.sleep(0.1)
+            b.send("Runtime.evaluate", {"expression": "document.fonts.ready.then(function(){return 1})", "awaitPromise": True})
+            seq = b.eval("WB.seq.map(function(e){return [e.n, e.t, e.pg, e.no]})") or []
+            for n, t, pg, no in seq:
+                if w != 1280 and not (n == 0 or t == "l"):
+                    continue
+                b.eval("WB.go(%d)" % n)
+                time.sleep(0.3)
+                name = ("s%d.png" % pg if w == 1280 else "s%d-375.png" % pg) if t == "s" else "p%s-%d.png" % (no, w)
+                png = b.send("Page.captureScreenshot", {"format": "png"})["data"]
+                (out / name).write_bytes(base64.b64decode(png))
+    finally:
+        b.close()
+    print("화면 %d장 — %s" % (len(list(out.glob("*.png"))), out))
+
+
 def main(argv):
-    md = None
+    md, want_shots = None, False
     a = list(argv)
     while a:
         x = a.pop(0)
         if x == "--md" and a:
             md = a.pop(0)
+        elif x == "--shots":
+            want_shots = True
         else:
-            print("사용법: python3 check.py [--md 파일.md]", file=sys.stderr)
+            print("사용법: python3 check.py [--md 파일.md] [--shots]", file=sys.stderr)
             return 1
     if not os.path.isfile(CHROME):
         print("Chrome 을 찾지 못했습니다. 환경변수 CHROME 에 실행 파일 경로를 적어 주세요.", file=sys.stderr)
@@ -147,6 +181,8 @@ def main(argv):
                 print("  %s — %s" % (x["name"], x.get("detail", "")))
         else:
             print("PASS %d/%d (%s)" % (len(res), len(res), size))
+    if want_shots:
+        shots(build(HERE, md=md), HERE / "dist" / "shots")
     return code
 
 

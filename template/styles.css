@@ -1,0 +1,745 @@
+/* 강의 워크북 — 틀(막대·눈금·서랍)과 교안 장. 실습 화면의 짜임은 Task 8 몫.
+   교안 장 안의 모든 크기는 1920×1080 무대 기준 px 이다(엔진이 scale 로 맞춘다).
+   글꼴 선언 세 개(400/700/800)는 빌드가 앞에 넣는다. 강조색은 늘 var(--mark) 로만 쓴다
+   (빌드가 :root{--mark:…} 를 뒤에 붙여 바꾼다). 강조색 위 글자는 먹색, 종이 위 글자로는 쓰지 않는다. */
+
+:root {
+  --paper: #FAFAF7;
+  --ink: #0B0B0F;
+  --ink2: #1F2937;
+  --muted: #6B7280;
+  --rule: #D9D7CF;
+  --tint: #E9E7E0;
+  --mark: #F5C542;
+  --ok: #1E8455;
+  --okl: #3DBE80;
+  --red: #D92D20;
+  --focus: #3558C8;
+  --lab: #0E1116;
+  --lab2: #161A21;
+  --lab3: #1D222B;
+  --labl: #2A303B;
+  --labm: #9AA1AB;
+  --labt: #E6E8EB;
+  --surround: #23252A;
+  --bar-h: 58px;
+  --sans: "Workbook Sans", -apple-system, BlinkMacSystemFont, "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
+  --mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --ease: cubic-bezier(.2, .7, .2, 1);
+}
+
+[hidden] { display: none !important; }
+
+*, *::before, *::after { box-sizing: border-box; }
+
+html, body { margin: 0; height: 100%; }
+
+body {
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  display: grid;
+  grid-template-rows: auto auto minmax(0, 1fr) auto;
+  font-family: var(--sans);
+  font-size: 16px;
+  line-height: 1.5;
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
+
+button, input { font: inherit; }
+:where(#bar, #ctl, #prog, #dl, #toast) button { color: inherit; } /* :where — 버튼마다 준 색이 이기도록 */
+button { cursor: pointer; }
+button:disabled { cursor: default; }
+
+:focus { outline: none; }
+:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+body.m-lab :focus-visible { outline-color: #8FA8FF; }
+
+/* ================= 상단 막대 ================= */
+#bar {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: var(--bar-h);
+  padding: 0 12px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+#bar button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  font-size: 15px;
+  font-weight: 700;
+  letter-spacing: -.005em;
+  white-space: nowrap;
+}
+#bar button:hover { background: var(--tint); }
+#home { margin-right: auto; }
+#bList { margin-left: auto; }
+#pill {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%);
+  padding: 6px 16px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 14px;
+  font-weight: 700;
+  line-height: 1.3;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ================= 진행 눈금 ================= */
+#prog {
+  display: flex;
+  gap: 3px;
+  padding: 0 16px;
+  background: var(--paper);
+  border-bottom: 1px solid var(--rule);
+}
+.pgrp { display: contents; } /* 눈금이 모두 같은 폭이 되도록 묶음 상자는 없애고 파트 사이만 띄운다 */
+.pgrp + .pgrp > .tk:first-child { margin-left: 11px; }
+.tk {
+  position: relative;
+  flex: 1 1 0;
+  min-width: 6px;
+  height: 28px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+.tk::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 11px;
+  height: 6px;
+  border-radius: 1px;
+  background: var(--rule);
+  transition: background-color .2s, transform .2s var(--ease);
+}
+.tk:hover::before { background: var(--muted); }
+.tk.seen::before { background: var(--ink2); }
+.tk.dn::before { background: var(--ok); }
+.tk.on::before { background: var(--mark); transform: scaleY(1.67); }
+/* 실습 눈금은 막대가 아니라 동그라미 */
+.tk.lb { flex: 0 0 16px; }
+.tk.lb::before { left: 2px; right: auto; top: 8px; width: 12px; height: 12px; border-radius: 50%; }
+.tk.lb.on::before { transform: scale(1.25); }
+.tk:focus-visible { outline-offset: 0; }
+
+/* ================= 교안 무대 ================= */
+#view {
+  position: relative;
+  overflow: hidden;
+  background: var(--surround);
+}
+#stage {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 1920px;
+  height: 1080px;
+  transform-origin: 0 0;
+  overflow: hidden;
+  box-shadow: 0 30px 80px rgba(0, 0, 0, .35);
+}
+
+/* ---- 장 공통 ---- */
+.slide {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 64px 96px 112px;
+  overflow: hidden;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 24px;
+  line-height: 1.5;
+  word-break: keep-all;
+  overflow-wrap: anywhere;
+}
+:where(.slide) :where(p, ul, figure, h2) { margin: 0; } /* :where — 블록 사이 간격 규칙이 이기도록 */
+
+.s-hd { flex: none; }
+.s-kick {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  line-height: 1.2;
+  color: var(--muted);
+}
+.s-kick::before {
+  content: "";
+  flex: none;
+  width: 28px;
+  height: 6px;
+  background: var(--mark);
+}
+.s-ttl {
+  font-size: 60px;
+  font-weight: 800;
+  line-height: 1.16;
+  letter-spacing: -.025em;
+  text-wrap: balance;
+  max-width: 1560px;
+}
+.s-kick + .s-ttl { margin-top: 18px; }
+
+/* 본문: 높이 고정, 넘치면 잘린다(점검이 잡는다). 남는 높이를 앞뒤 빈 상자가 1 : 2 로 나눠
+   내용이 제목 쪽에 붙되 위로 쏠려 보이지 않게 한다(앞은 140px 까지만) */
+.s-bd {
+  flex: 1 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  padding-top: 44px;
+}
+.s-bd::before { content: ""; flex: 1 1 0; max-height: 140px; }
+.s-bd::after { content: ""; flex: 2 1 0; order: 1; }
+.s-bd > * { flex: none; }
+.s-bd > * + * { margin-top: 36px; }
+.s-bd p { max-width: 1440px; }
+
+.s-bd ul { padding: 0; list-style: none; max-width: 1440px; }
+.s-bd li { position: relative; padding-left: 36px; }
+.s-bd li + li { margin-top: 12px; }
+.s-bd li::before {
+  content: "";
+  position: absolute;
+  left: 4px;
+  top: .62em;
+  width: 10px;
+  height: 10px;
+  background: var(--ink);
+}
+
+.slide b { font-weight: 800; }
+.slide code {
+  font-family: var(--mono);
+  font-size: .86em;
+  padding: .08em .36em;
+  border-radius: 4px;
+  background: var(--tint);
+}
+mark.ph {
+  padding: .02em .3em;
+  border-radius: 3px;
+  background: var(--mark);
+  color: var(--ink);
+  font-weight: 700;
+}
+
+/* 출처와 바닥글: 아래 112px 띠 안 */
+.s-src {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  bottom: 74px;
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.s-src::before { content: "출처  "; white-space: pre; font-weight: 700; }
+.s-ft {
+  position: absolute;
+  left: 96px;
+  right: 96px;
+  bottom: 30px;
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 40px;
+  padding-top: 12px;
+  border-top: 1px solid var(--rule);
+  font-size: 18px;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.s-deck { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.s-pg {
+  flex: none;
+  font-family: var(--mono);
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+/* ---- 표 ---- */
+.c-tb {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 22px;
+  line-height: 1.45;
+  font-variant-numeric: tabular-nums;
+}
+.c-tb th, .c-tb td { padding: 18px 28px; text-align: left; vertical-align: top; }
+.c-tb thead tr { background: var(--tint); } /* 칸마다 칠하면 축소 화면에서 칸 사이에 틈이 보인다 */
+.c-tb th {
+  font-size: 20px;
+  font-weight: 700;
+  letter-spacing: .02em;
+  border-top: 2px solid var(--ink);
+}
+.c-tb td { border-bottom: 1px solid var(--rule); }
+.c-tb tr:last-child td { border-bottom-color: var(--ink); }
+.c-tb th:first-child, .c-tb td:first-child { padding-left: 16px; }
+.c-tb b { box-shadow: inset 0 -.34em 0 var(--mark); }
+
+/* ---- 강조 상자 ---- */
+.c-call {
+  padding: 28px 36px;
+  border-left: 6px solid var(--ink);
+  background: var(--tint);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+.c-call code { background: var(--paper); }
+
+/* ---- 카드 ---- */
+.c-cards {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 40px;
+}
+.c-card { min-width: 0; padding-top: 26px; border-top: 3px solid var(--ink); }
+.c-lb {
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: .12em;
+  line-height: 1.2;
+  color: var(--muted);
+}
+.c-ti {
+  margin-top: 14px;
+  font-size: 36px;
+  font-weight: 800;
+  line-height: 1.22;
+  letter-spacing: -.015em;
+  text-wrap: balance;
+}
+.c-tx { margin-top: 14px; color: var(--ink2); }
+
+/* ---- 흐름 ---- */
+.c-flow {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 64px;
+  counter-reset: step;
+}
+.c-step {
+  position: relative;
+  min-width: 0;
+  padding: 24px 28px 28px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  font-size: 26px;
+  font-weight: 700;
+  line-height: 1.35;
+  counter-increment: step;
+}
+.c-step::before {
+  content: counter(step, decimal-leading-zero);
+  display: block;
+  margin-bottom: 10px;
+  font-family: var(--mono);
+  font-size: 18px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+/* 화살표: 다음 단계와의 사이(64px)에 그린다 */
+.c-step + .c-step::after {
+  content: "";
+  position: absolute;
+  left: -48px;
+  top: 50%;
+  width: 26px;
+  height: 26px;
+  border-top: 4px solid var(--ink);
+  border-right: 4px solid var(--ink);
+  transform: translate(0, -50%) rotate(45deg);
+}
+.c-step:last-child { background: var(--ink); color: var(--paper); }
+.c-step:last-child::before { color: var(--mark); }
+
+/* ---- 프롬프트·코드 상자 ---- */
+pre.c-code {
+  margin: 0;
+  padding: 30px 36px;
+  border-radius: 6px;
+  background: var(--ink);
+  color: var(--paper);
+  font-family: var(--mono);
+  font-size: 22px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  word-break: normal;
+  overflow-wrap: anywhere;
+  tab-size: 4;
+}
+
+/* ---- 두 단(열이 셋이거나 빈 열이어도 같은 폭) ---- */
+.c-row {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, 1fr);
+  gap: 44px;
+}
+.c-col { min-width: 0; display: flex; flex-direction: column; }
+.c-col > * + * { margin-top: 28px; }
+
+/* ---- 그림: 본문 높이에 맞춰 줄어든다 ---- */
+figure.c-img {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+figure.c-img img {
+  display: block;
+  min-height: 0;
+  max-width: 100%;
+  max-height: 100%;
+  flex: 0 1 auto;
+  object-fit: contain;
+  object-position: left top;
+}
+figure.c-img figcaption {
+  flex: none;
+  margin-top: 12px;
+  font-size: 18px;
+  line-height: 1.4;
+  color: var(--muted);
+}
+
+/* ---- 실습 안내 띠: 본문 맨 아래 ---- */
+.c-strip {
+  order: 2;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  min-width: 0;
+  padding: 18px 28px 18px 18px;
+  border: 2px solid var(--ink);
+  background: var(--paper);
+  line-height: 1.3;
+  white-space: nowrap;
+}
+.c-strip .c-no {
+  flex: none;
+  padding: 8px 16px;
+  background: var(--mark);
+  color: var(--ink);
+  font-size: 20px;
+  font-weight: 800;
+  letter-spacing: .04em;
+  font-variant-numeric: tabular-nums;
+}
+.c-strip .c-ti {
+  flex: none;
+  max-width: 50%;
+  margin: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: -.01em;
+}
+.c-strip .c-min {
+  flex: none;
+  font-size: 20px;
+  font-weight: 700;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.c-strip .c-goal {
+  flex: 1 1 0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  text-align: right;
+  font-size: 20px;
+  color: var(--ink2);
+}
+
+/* ---- 표지·구분 장(먹색) ---- */
+.slide.dk { background: var(--ink); color: var(--paper); }
+.slide.dk .s-kick { color: #A6ABB3; }
+.slide.dk .s-ft { border-top-color: #22252C; color: #7C828C; }
+.slide.dk .s-pg { color: #A6ABB3; }
+.slide.dk .s-deck { visibility: hidden; }
+
+/* 표지: 내용은 왼쪽 아래로 */
+.slide.dk:not(:has(.s-num)) { justify-content: flex-end; padding: 96px 160px 200px 120px; }
+.slide.dk:not(:has(.s-num)) .s-kick { font-size: 24px; color: var(--paper); }
+.slide.dk:not(:has(.s-num)) .s-kick::before { width: 56px; height: 8px; }
+.slide.dk:not(:has(.s-num)) .s-ttl {
+  margin-top: 32px;
+  font-size: 104px;
+  line-height: 1.08;
+  letter-spacing: -.035em;
+  max-width: 1500px;
+}
+.slide.dk:not(:has(.s-num)) .s-bd {
+  flex: none;
+  padding-top: 40px;
+  font-size: 32px;
+  line-height: 1.45;
+  color: #A6ABB3;
+}
+.slide.dk:not(:has(.s-num)) .s-bd::before,
+.slide.dk:not(:has(.s-num)) .s-bd::after { display: none; }
+.slide.dk:not(:has(.s-num)) .s-ft { left: 120px; right: 120px; }
+
+/* 구분 장: 큰 번호는 뒤에 비치는 바탕 */
+.slide.dk:has(.s-num) { justify-content: flex-end; padding: 96px 160px 240px 120px; }
+.s-num {
+  position: absolute;
+  right: 72px;
+  top: 4px;
+  font-size: 460px;
+  font-weight: 800;
+  line-height: 1;
+  letter-spacing: -.04em;
+  color: #161B24;
+  font-variant-numeric: tabular-nums;
+  pointer-events: none;
+  user-select: none;
+}
+.slide.dk:has(.s-num) .s-kick,
+.slide.dk:has(.s-num) .s-ttl { position: relative; }
+.slide.dk:has(.s-num) .s-ttl {
+  margin-top: 26px;
+  font-size: 84px;
+  line-height: 1.12;
+  letter-spacing: -.03em;
+  max-width: 1400px;
+}
+.slide.dk:has(.s-num) .s-bd { flex: none; padding-top: 0; }
+.slide.dk:has(.s-num) .s-bd:empty { display: block; height: 0; }
+.slide.dk:has(.s-num) .s-ft { left: 120px; right: 120px; }
+
+/* ================= 아래 막대 ================= */
+#ctl {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  padding: 8px 12px;
+  background: var(--paper);
+  border-top: 1px solid var(--rule);
+}
+#ctl button {
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 22px;
+  border-radius: 8px;
+  font-size: 16px;
+  font-weight: 700;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+#prev { border: 1px solid var(--rule); background: transparent; }
+#prev:hover:not(:disabled) { background: var(--tint); }
+#next { border: 1px solid var(--ink); background: var(--ink); color: var(--paper); }
+#next:hover:not(:disabled) { background: var(--ink2); }
+/* 다음 버튼이 실습을 여는 자리: 현재 눈금 바로 뒤가 실습 눈금 */
+body:has(#prog .tk.on + .tk.lb) #next {
+  border-color: var(--ink);
+  background: var(--mark);
+  color: var(--ink);
+  font-weight: 800;
+  box-shadow: 0 0 0 3px rgba(11, 11, 15, .08);
+}
+#ctl button:disabled { opacity: .35; }
+
+/* ================= 가림막·알림·서랍 ================= */
+#wipe { position: fixed; inset: 0; z-index: 50; background: var(--ink); pointer-events: none; }
+
+#toast {
+  position: fixed;
+  left: 0;
+  right: 0;
+  width: fit-content;
+  margin: 0 auto;
+  bottom: 84px;
+  z-index: 80;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  max-width: calc(100vw - 24px);
+  padding: 10px 10px 10px 20px;
+  border-radius: 10px;
+  background: var(--ink);
+  color: var(--paper);
+  font-size: 15px;
+  line-height: 1.4;
+  box-shadow: 0 12px 32px rgba(0, 0, 0, .28);
+  word-break: keep-all;
+}
+#toast button {
+  flex: none;
+  min-height: 40px;
+  padding: 0 16px;
+  border: 0;
+  border-radius: 7px;
+  background: var(--mark);
+  color: var(--ink);
+  font-weight: 800;
+}
+
+#scrim { position: fixed; inset: 0; z-index: 60; background: rgba(11, 11, 15, .45); }
+
+#dl, #dh {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 70;
+  width: min(440px, 92vw);
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: -16px 0 48px rgba(0, 0, 0, .22);
+  word-break: keep-all;
+}
+#q {
+  display: block;
+  width: 100%;
+  height: 46px;
+  padding: 0 14px;
+  border: 1px solid var(--rule);
+  border-radius: 8px;
+  background: #fff;
+  font-size: 16px;
+}
+#q:focus-visible { outline-offset: 0; border-color: var(--focus); }
+#dl .list { margin: 14px 0 0; padding: 0; list-style: none; }
+#dl .list button {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  padding: 10px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--tint);
+  background: transparent;
+  text-align: left;
+  font-size: 15px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+#dl .list button:hover { background: var(--tint); }
+
+#dh h2 { margin: 4px 0 18px; font-size: 22px; font-weight: 800; letter-spacing: -.01em; }
+#dh dl { display: grid; grid-template-columns: auto 1fr; gap: 10px 16px; margin: 0; font-size: 15px; }
+#dh dt { font-family: var(--mono); font-size: 13px; font-weight: 700; white-space: nowrap; }
+#dh dt, #dh dd { margin: 0; padding-bottom: 10px; border-bottom: 1px solid var(--tint); }
+#dh p { margin: 20px 0 0; font-size: 14px; color: var(--muted); }
+
+#sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* ================= 실습일 때: 어두운 틀 (실습 화면 짜임은 Task 8) ================= */
+body.m-lab { background: var(--lab); color: var(--labt); color-scheme: dark; }
+body.m-lab #bar, body.m-lab #prog, body.m-lab #ctl { background: var(--lab); border-color: var(--labl); }
+body.m-lab #bar button:hover { background: var(--lab3); }
+body.m-lab #pill { background: var(--labt); color: var(--ink); }
+body.m-lab .tk::before { background: var(--labl); }
+body.m-lab .tk:hover::before { background: var(--labm); }
+body.m-lab .tk.seen::before { background: var(--labm); }
+body.m-lab .tk.dn::before { background: var(--okl); }
+body.m-lab .tk.on::before { background: var(--mark); }
+body.m-lab #prev { border-color: var(--labl); }
+body.m-lab #prev:hover:not(:disabled) { background: var(--lab3); }
+body.m-lab #next { border-color: var(--labt); background: var(--labt); color: var(--ink); }
+body.m-lab #next:hover:not(:disabled) { background: #fff; }
+body.m-lab:has(#prog .tk.on + .tk.lb) #next { border-color: var(--mark); background: var(--mark); }
+#labv { overflow: auto; overscroll-behavior: contain; }
+#labv pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+#labv img, #labv table { max-width: 100%; }
+
+/* ================= 좁은 화면 ================= */
+@media (max-width: 719.98px) {
+  #bar { padding: 0 6px; gap: 0; }
+  #bar button { padding: 0 10px; }
+  /* 글은 aria-label 로 남기고 화면에는 기호만: 글자 크기 0 이어도 남는 폭은 잘라 낸다 */
+  #bList, #bHelp, #bFs { position: relative; width: 40px; padding: 0; overflow: hidden; font-size: 0; color: transparent; }
+  #bList::before, #bHelp::before, #bFs::before {
+    position: absolute; inset: 0; display: grid; place-items: center;
+    font-size: 20px; font-weight: 700; line-height: 1; color: var(--ink);
+  }
+  body.m-lab #bList::before, body.m-lab #bHelp::before, body.m-lab #bFs::before { color: var(--labt); }
+  #bList::before { content: "☰" / ""; }
+  #bHelp::before { content: "?" / ""; }
+  #bFs::before { content: "⤢" / ""; }
+  #pill { padding: 5px 12px; font-size: 13px; }
+  #prog { gap: 2px; padding: 0 10px; }
+  .pgrp + .pgrp > .tk:first-child { margin-left: 6px; }
+  #ctl button { padding: 0 16px; font-size: 15px; }
+  #toast { bottom: 76px; }
+}
+
+/* ================= 모션 (모션 줄이기면 하나도 없다) ================= */
+@keyframes wb-rise { from { opacity: 0; transform: translateY(28px); } to { opacity: 1; transform: none; } }
+@keyframes wb-fade { from { opacity: 0; } to { opacity: 1; } }
+@keyframes wb-drawer { from { transform: translateX(100%); } to { transform: none; } }
+@keyframes wb-toast { from { opacity: 0; transform: translateY(16px); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* .play 가 붙기 전 한 프레임 동안 내용이 보였다 사라지지 않게 */
+  /* 머리말 자체가 아니라 그 안의 글을 움직인다: 머리말에 transform 이 걸리면 구분 장의 큰 번호가 기준을 잃는다 */
+  .slide:not(.play) .s-hd > *, .slide:not(.play) .s-bd > * { opacity: 0; }
+  .slide.play .s-hd > *, .slide.play .s-bd > * { animation: wb-rise .8s var(--ease) both; }
+  .slide.play .s-hd > * { animation-delay: .12s; }
+  .slide.play .s-hd > .s-ttl { animation-delay: .2s; }
+  .slide.play .s-bd > :nth-child(1) { animation-delay: .28s; }
+  .slide.play .s-bd > :nth-child(2) { animation-delay: .42s; }
+  .slide.play .s-bd > :nth-child(3) { animation-delay: .56s; }
+  .slide.play .s-bd > :nth-child(4) { animation-delay: .68s; }
+  .slide.play .s-bd > :nth-child(n+5) { animation-delay: .8s; }
+  .slide.play .s-bd > .c-strip { animation-delay: .8s; }
+  .slide.play .s-num { animation: wb-fade 1.2s ease-out .05s both; }
+  #scrim { animation: wb-fade .2s ease-out; }
+  #dl, #dh { animation: wb-drawer .28s var(--ease); }
+  #toast { animation: wb-toast .25s var(--ease); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
