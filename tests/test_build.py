@@ -87,16 +87,38 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(p.name, "check.html")
         self.assertIn("WBCHECK", p.read_text(encoding="utf-8"))
 
-    def test_script_cannot_be_closed_by_content(self):
-        base = self.h.count("<script")
-        evil = "</script><script>alert(1)</script>"
-        md = (FIX / "basic.md").read_text(encoding="utf-8").replace("title: 회의록 요약, AI로 5분 만에", "title: " + evil)
-        md = md.replace("```copy", "```copy", 1)
+    HOSTILE = "</script><script>alert(1)</script> <!-- x --> ]]> &amp; \u2028 한글 문장입니다"
+
+    # 머리 주석 안이라 제목에는 `-->` 를 쓸 수 없다(문법 한계). 나머지는 모두 포함.
+    TITLE = HOSTILE.replace(" --> ", " ")
+
+    def _hostile_build(self):
+        md = (FIX / "basic.md").read_text(encoding="utf-8")
+        md = md.replace("title: 회의록 요약, AI로 5분 만에", "title: " + self.TITLE)
+        md = md.replace("다음 회의록을 결정사항, 할 일, 미정 항목으로 나눠 줘.", self.HOSTILE)
         d = make_deck(text=md)
-        h = build(d).read_text(encoding="utf-8")
-        self.assertEqual(h.count("<script"), base)
-        self.assertNotIn("<script>alert", h)
-        self.assertEqual(data(h, "wb-seq")["title"], evil)
+        (d / "files" / "수요조사_예시.csv").write_text(self.HOSTILE, encoding="utf-8")
+        return build(d).read_text(encoding="utf-8")
+
+    def test_hostile_json_roundtrip(self):
+        h = self._hostile_build()
+        self.assertEqual(data(h, "wb-seq")["title"], self.TITLE)
+        raw = base64.b64decode(data(h, "wb-files")["수요조사_예시.csv"]["b64"]).decode("utf-8")
+        self.assertEqual(raw, self.HOSTILE)
+
+    def test_hostile_script_count_same(self):
+        self.assertEqual(self._hostile_build().count("<script"), self.h.count("<script"))
+
+    def test_no_raw_lt_in_json_scripts(self):
+        h = self._hostile_build()
+        for i in ("wb-seq", "wb-files", "wb-icons", "wb-wasm"):
+            body = re.search(r'id="%s">(.*?)</script>' % i, h, re.S).group(1)
+            self.assertNotIn("<", body, i)
+            self.assertNotIn("\u2028", body, i)
+
+    def test_title_escaped_in_title_tag(self):
+        h = self._hostile_build()
+        self.assertIn("<title>&lt;/script&gt;&lt;script&gt;", h)
 
     def test_copy_block_with_script_tag(self):
         base = self.h.count("<script")

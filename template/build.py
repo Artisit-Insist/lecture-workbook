@@ -33,9 +33,11 @@ def mime_of(name):
 
 
 def js_json(obj):
-    # <script> 안에서 본문이 태그를 닫지 못하게 한다
-    t = json.dumps(obj, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
-    return re.sub(r"<(?=script)", "\\\\u003c", t, flags=re.I)  # 리터럴 <script 도 남기지 않는다
+    # <script> 안 JSON: 태그·주석을 열거나 닫을 수 있는 글자를 모두 유효한 JSON 이스케이프로 바꾼다
+    t = json.dumps(obj, ensure_ascii=False)
+    for ch, esc in (("<", "\\u003c"), (">", "\\u003e"), ("&", "\\u0026"), ("\u2028", "\\u2028"), ("\u2029", "\\u2029")):
+        t = t.replace(ch, esc)
+    return t
 
 
 def b64(raw):
