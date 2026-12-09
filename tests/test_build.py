@@ -3,7 +3,14 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "template"))
-from build import build  # noqa: E402
+import contextlib, io  # noqa: E402
+from build import build as _build  # noqa: E402
+
+
+def build(*a, **k):
+    """성공 한 줄이 테스트 출력에 섞이지 않게 막는다(출력 확인 테스트는 _build 를 직접 쓴다)."""
+    with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+        return _build(*a, **k)
 
 FIX = ROOT / "tests" / "fixtures"
 PNG = base64.b64decode(
@@ -33,7 +40,15 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(self.out, self.deck.resolve() / "dist" / "index.html")
 
     def test_single_file_no_external(self):
-        self.assertIsNone(re.search(r'<script[^>]+src=|<link[^>]+href=|url\(\s*["\']?https?:|@import', self.h))
+        d = make_deck(text=(FIX / "basic.md").read_text(encoding="utf-8").replace("@src 예시 자료, 2026", "![x](assets/a.png)"))
+        (d / "assets" / "a.png").write_bytes(PNG)
+        h = build(d).read_text(encoding="utf-8")
+        self.assertIn("data:image/png", h)
+        self.assertIn("수요조사_예시.csv", h)
+        pat = (r'<script[^>]+src=|<link[^>]+href=|url\(\s*["\']?https?:|@import|\bfetch\s*\('
+               r'|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\s*\(')
+        m = re.search(pat, h, re.I)
+        self.assertIsNone(m, m and h[max(0, m.start() - 60):m.end() + 60])
 
     def test_noindex_and_title(self):
         self.assertIn('<meta name="robots" content="noindex">', self.h)
@@ -63,16 +78,27 @@ class BuildTest(unittest.TestCase):
         self.assertEqual(data(self.h, "wb-wasm"), "")
 
     def test_accent_after_styles(self):
-        self.assertIn(":root{--mark:#F5C542}", self.h)
+        own = self.h.index("--mark:")  # styles.css 자신의 선언이 먼저
+        add = self.h.index(":root{--mark:#F5C542}")
+        self.assertLess(own, add)
+        self.assertEqual(self.h.rindex("--mark:"), add + len(":root{"))
 
     def test_bad_accent_ignored(self):
-        h = build(make_deck(text=(FIX / "basic.md").read_text(encoding="utf-8").replace("#F5C542", "red;}body{x"))).read_text(encoding="utf-8")
-        self.assertNotIn("--mark", h)
+        for bad in ("red;}body{x", "display:none"):
+            h = build(make_deck(text=(FIX / "basic.md").read_text(encoding="utf-8").replace("#F5C542", bad))).read_text(encoding="utf-8")
+            self.assertNotIn(bad, h)
+            own = (ROOT / "template" / "styles.css").read_text(encoding="utf-8").count("--mark:")
+            self.assertEqual(h.count("--mark:"), own)  # 빌드가 덧붙인 선언 없음
 
     def test_ticks_and_list(self):
         self.assertEqual(self.h.count('class="pgrp"'), 2)
         self.assertIn('<button class="tk lb" data-go="4"', self.h)
         self.assertEqual(self.h.count("<li data-q="), 5)
+
+    def test_list_search_keys(self):
+        qs = re.findall(r'<li data-q="([^"]*)"', self.h)
+        self.assertEqual(qs[2], "교안 3쪽 3 요약은 이렇게 달라집니다")
+        self.assertEqual(qs[4], "실습 01 01 p01 회의록 한 장 요약")
 
     def test_normal_build_has_no_check(self):
         self.assertNotIn("WBCHECK", self.h)
@@ -156,6 +182,41 @@ class BuildTest(unittest.TestCase):
         with self.assertRaises(SystemExit):
             build(d)
 
+    def test_absolute_file_and_symlink_are_errors(self):
+        base = (FIX / "basic.md").read_text(encoding="utf-8")
+        with self.assertRaises(SystemExit):
+            build(make_deck(text=base.replace("@file 수요조사_예시.csv", "@file /etc/hosts")))
+        d = make_deck()
+        out = d.parent / "outside.csv"
+        out.write_text("a", encoding="utf-8")
+        link = d / "files" / "수요조사_예시.csv"
+        link.unlink()
+        link.symlink_to(out)
+        with self.assertRaises(SystemExit):
+            build(d)
+
+    def test_missing_placeholder_is_error(self):
+        d = make_deck()
+        sh = d / "shell.html"
+        sh.write_text(sh.read_text(encoding="utf-8").replace("<!--WB:LIST-->", ""), encoding="utf-8")
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            _build(d)
+        self.assertIn("<!--WB:LIST-->", err.getvalue())
+
+    def test_missing_md_message_has_path(self):
+        err = io.StringIO()
+        with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
+            _build(make_deck(), md="nowhere/x.md")
+        self.assertIn("nowhere/x.md", err.getvalue())
+
+    def test_check_script_before_last_body_only(self):
+        d = make_deck()
+        (d / "selfcheck.js").write_text("var s='</body>';/*WBCHECK*/", encoding="utf-8")
+        h = build(d, check=True).read_text(encoding="utf-8")
+        self.assertTrue(h.rstrip().endswith("</body>\n</html>") or h.rstrip().endswith("</html>"))
+        self.assertLess(h.rindex("WBCHECK"), h.rindex("</body>"))
+
     def test_md_option(self):
         d = make_deck()
         (d / "other.md").write_text((FIX / "nolab.md").read_text(encoding="utf-8"), encoding="utf-8")
@@ -169,10 +230,9 @@ class BuildTest(unittest.TestCase):
     def test_size_warning_over_5mb(self):
         d = make_deck()
         (d / "files" / "수요조사_예시.csv").write_bytes(b"x" * (5 * 1024 * 1024))
-        import io, contextlib
         buf = io.StringIO()
         with contextlib.redirect_stdout(buf):
-            build(d)
+            _build(d)
         self.assertIn("5MB", buf.getvalue())
         self.assertIn("dist/index.html — ", buf.getvalue())
 

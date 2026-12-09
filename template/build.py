@@ -68,7 +68,9 @@ def progress_and_list(seq, parts):
     items = []
     for e in seq:
         name = ("실습 %s · " % e["no"] if e["t"] == "l" else "%d쪽 · " % e["pg"]) + e["title"]
-        q = html.escape((e["title"] + " " + e["id"] + " " + e["no"]).lower().strip(), True)
+        q = ("실습 %s %s p%s %s" % (e["no"], e["no"], e["no"], e["title"]) if e["t"] == "l"
+             else "교안 %d쪽 %d %s" % (e["pg"], e["pg"], e["title"]))
+        q = html.escape(q.lower(), True)
         items.append('<li data-q="%s"><button data-go="%d">%s</button></li>' % (q, e["n"], html.escape(name)))
     return "".join(groups), "\n".join(items)
 
@@ -77,7 +79,7 @@ def build(folder, check=False, md=None):
     folder = Path(folder).resolve()
     md_path = Path(md) if md else folder / "slides.md"
     if not md_path.is_file():
-        fail("빌드 오류: %s 파일이 없습니다." % md_path.name)
+        fail("빌드 오류: %s 파일이 없습니다." % md_path)
     deck = parse(md_path.read_text(encoding="utf-8"))
     r = render(deck)
     meta = deck["meta"]
@@ -105,9 +107,14 @@ def build(folder, check=False, md=None):
              "<!--WB:SLIDES-->": slides, "<!--WB:LABS-->": labs, "<!--WB:LIST-->": lst,
              "<!--WB:DATA-->": data, "/*WB:JS*/": js}
     # 한 번에 치환해야 본문 속 자리표시가 다시 치환되지 않는다
-    page = re.sub("|".join(re.escape(k) for k in parts), lambda m: parts[m.group(0)], (folder / "shell.html").read_text(encoding="utf-8"))
+    shell = (folder / "shell.html").read_text(encoding="utf-8")
+    for k in parts:
+        if k not in shell:
+            fail("빌드 오류: shell.html 에 자리표시 %s 가 없습니다." % k)
+    page = re.sub("|".join(re.escape(k) for k in parts), lambda m: parts[m.group(0)], shell)
     if check:
-        page = page.replace("</body>", "<script>%s</script>\n</body>" % (folder / "selfcheck.js").read_text(encoding="utf-8"))
+        head, sep, tail = page.rpartition("</body>")  # 마지막 </body> 앞에만 넣는다
+        page = head + "<script>%s</script>\n" % (folder / "selfcheck.js").read_text(encoding="utf-8") + sep + tail
 
     out = folder / "dist" / ("check.html" if check else "index.html")
     out.parent.mkdir(exist_ok=True)
