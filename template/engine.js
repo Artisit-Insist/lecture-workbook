@@ -14,9 +14,9 @@
   function ls() { if (noStore) throw new Error("저장 막힘"); return window.localStorage; }
   var store = {
     get: function (k, d) {
-      var v = null;
-      try { v = ls().getItem(pre + k); } catch (e) {}
-      if (v == null) v = mem[k];
+      var v = null, ok = false;
+      try { v = ls().getItem(pre + k); ok = true; } catch (e) {}
+      if (!ok) v = mem[k]; // 메모리는 저장소가 막혔을 때만: 지워진 키가 메모리에서 되살아나지 않게
       if (v == null) return d;
       try { return JSON.parse(v); } catch (e) { return d; }
     },
@@ -264,9 +264,198 @@
     go(n < 0 ? 0 : n);
   });
 
+  /* ---- 실습 장: 복사·직접 입력·체크·완료·타이머·내려받기 ----
+     저장: "lab:<장 id>" = {b: [완료한 블록 data-i], c: [켜진 체크 data-c]}, "done" = [완료한 실습 장 id] */
+  function say(t) { if (el.sr) el.sr.textContent = t; }
+  function arr(v) { return Array.isArray(v) ? v : []; }
+  function labSt(id) { var s = store.get("lab:" + id, null) || {}; return { b: arr(s.b), c: arr(s.c) }; }
+  function doneList() { return arr(store.get("done", [])); }
+  function flip(a, v, on) { var i = a.indexOf(v); if (on && i < 0) a.push(v); if (!on && i >= 0) a.splice(i, 1); return a; }
+  function labNo(sec) { var e = seq[+sec.dataset.n]; return e ? e.no : sec.id.replace(/^p/, ""); }
+  var pressed = function (x) { return x.getAttribute("aria-pressed") === "true"; };
+
+  function paint(sec) {
+    var st = labSt(sec.id), dn = doneList().indexOf(sec.id) >= 0;
+    sec.querySelectorAll(".blk").forEach(function (b) {
+      var on = st.b.indexOf(+b.dataset.i) >= 0, t = b.querySelector(".btn-typed");
+      b.classList.toggle("is-done", on);
+      if (t) t.setAttribute("aria-pressed", String(on));
+    });
+    sec.querySelectorAll(".chk").forEach(function (c) { c.setAttribute("aria-pressed", String(st.c.indexOf(+c.dataset.c) >= 0)); });
+    var all = sec.querySelectorAll(".blk, .chk").length;
+    var got = sec.querySelectorAll(".blk.is-done, .chk[aria-pressed=true]").length;
+    var pn = sec.querySelector(".prog-n");
+    if (pn) { pn.textContent = got + " / " + all; pn.parentNode.hidden = !all; }
+    var d = sec.querySelector(".btn-done");
+    if (d) {
+      d.setAttribute("aria-pressed", String(dn));
+      var l = d.querySelector(".lbl");
+      if (l) l.textContent = dn ? "완료됨 · 취소" : "실습 완료로 표시";
+    }
+    $$('#prog .tk[data-go="' + sec.dataset.n + '"], #dl button[data-go="' + sec.dataset.n + '"]').forEach(function (x) {
+      (x.classList.contains("tk") ? x : x.parentNode).classList.toggle("dn", dn);
+    });
+  }
+  function setBlk(sec, i, on) { var st = labSt(sec.id); flip(st.b, i, on); store.set("lab:" + sec.id, st); paint(sec); }
+
+  function copyText(text) {
+    function fallback() {
+      var ta = document.createElement("textarea"), f = document.activeElement, ok = false;
+      ta.value = text;
+      ta.setAttribute("readonly", "");
+      ta.style.cssText = "position:fixed;left:0;top:0;opacity:0;pointer-events:none";
+      document.body.appendChild(ta);
+      ta.select();
+      try { ok = document.execCommand("copy") === true; } catch (e) {}
+      ta.remove();
+      if (f && f.focus) f.focus();
+      return ok;
+    }
+    try {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        return navigator.clipboard.writeText(text).then(function () { return true; }, fallback);
+      }
+    } catch (e) {}
+    return Promise.resolve(fallback());
+  }
+  function copyBlk(sec, btn) {
+    var b = btn.closest(".blk"), text = b.getAttribute("data-text"), lbl = btn.querySelector(".lbl") || btn;
+    var p;
+    try { p = Promise.resolve(window.WB.copyText(text)); } catch (e) { p = Promise.resolve(false); }
+    p.catch(function () { return false; }).then(function (ok) {
+      if (!ok) {
+        toast("복사하지 못했습니다. 글을 직접 선택해 복사해 주세요.");
+        say("복사하지 못했습니다");
+        var t = b.querySelector(".blk-t"), r = document.createRange();
+        if (t) { r.selectNodeContents(t); getSelection().removeAllRanges(); getSelection().addRange(r); }
+        return;
+      }
+      setBlk(sec, +b.dataset.i, true);
+      lbl.textContent = "복사됨";
+      clearTimeout(btn._wbT);
+      btn._wbT = setTimeout(function () { lbl.textContent = "복사"; }, 1600);
+      toast("복사했습니다. AI 도구 입력창에 붙여 넣으세요.");
+      say("복사했습니다");
+      emit("copied", { el: b, lab: sec.id, i: +b.dataset.i, text: text });
+    });
+  }
+
+  /* 타이머: 남은 시간을 Date.now() 로 계산한다(뒤로 간 탭에서도 맞게). 저장하지 않는다 */
+  var timers = {};
+  var pad = function (x) { return (x < 10 ? "0" : "") + x; };
+  function tOf(sec) {
+    var x = sec.querySelector(".timer[data-min]");
+    if (!x) return null;
+    if (!timers[sec.id]) { timers[sec.id] = { el: x, sec: sec }; tReset(timers[sec.id], true); }
+    return timers[sec.id];
+  }
+  function tEmit(t, state) { emit("timer", { lab: t.sec.id, el: t.el, state: state, left: Math.ceil(t.left / 1000), total: t.total / 1000 }); }
+  function tBtn(t, s) { t.el.querySelector(".t-go").textContent = s; }
+  function tStop(t) { clearInterval(t.iv); t.iv = null; t.end = null; }
+  function tDraw(t) {
+    if (t.end) t.left = Math.max(0, t.end - Date.now());
+    var s = Math.ceil(t.left / 1000);
+    t.el.querySelector(".t-clk").textContent = pad(Math.floor(s / 60)) + ":" + pad(s % 60);
+    if (t.end && t.left <= 0) {
+      tStop(t);
+      t.el.classList.add("is-over");
+      tBtn(t, "시작");
+      toast("시간이 다 됐습니다");
+      say("시간이 다 됐습니다");
+      tEmit(t, "over");
+    }
+  }
+  function tReset(t, quiet) {
+    tStop(t);
+    t.total = Math.round((parseFloat(t.el.dataset.min) || 0) * 60000);
+    t.left = t.total;
+    t.el.classList.remove("is-over");
+    tBtn(t, "시작");
+    tDraw(t);
+    if (!quiet) { say("타이머를 처음으로 되돌렸습니다"); tEmit(t, "reset"); }
+  }
+  function tPause(t) {
+    t.left = Math.max(0, t.end - Date.now());
+    tStop(t);
+    tDraw(t);
+    tBtn(t, "계속");
+    say("타이머를 멈췄습니다");
+    tEmit(t, "pause");
+  }
+  function tGo(t) {
+    if (t.end) return tPause(t);
+    if (t.left <= 0) tReset(t, true);
+    t.end = Date.now() + t.left;
+    t.iv = setInterval(function () { tDraw(t); }, 250);
+    tBtn(t, "일시정지");
+    say("타이머를 시작했습니다");
+    tEmit(t, "start");
+  }
+  on("show", function (d) { // 실습 장을 떠나면 멈춘다
+    Object.keys(timers).forEach(function (id) { var t = timers[id]; if (t.end && t.sec !== d.el) tPause(t); });
+  });
+
+  function download(name) {
+    var f = null;
+    try { f = JSON.parse(document.getElementById("wb-files").textContent)[name]; } catch (e) {}
+    if (!f || typeof f.b64 !== "string") { toast("파일을 찾지 못했습니다"); say("파일을 찾지 못했습니다"); return; }
+    var bin = atob(f.b64), u8 = new Uint8Array(bin.length);
+    for (var i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+    var mime = f.mime || "application/octet-stream";
+    // 글자 파일은 BOM 을 붙여 엑셀에서 한글이 깨지지 않게 (이미 있으면 그대로)
+    var bom = /^text\/|csv|json|xml/.test(mime) && !(u8[0] === 0xEF && u8[1] === 0xBB && u8[2] === 0xBF);
+    var url = URL.createObjectURL(new Blob(bom ? ["﻿", u8] : [u8], { type: mime }));
+    var a = document.createElement("a");
+    a.href = url;
+    a.download = name;
+    a.hidden = true;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(function () { URL.revokeObjectURL(url); }, 1000);
+    say(name + " 내려받기를 시작했습니다");
+  }
+
+  document.addEventListener("click", function (ev) {
+    var b = ev.target.closest && ev.target.closest("button"), sec = b && b.closest("section.lab");
+    if (!sec) return;
+    var t;
+    if (b.matches(".btn-copy")) copyBlk(sec, b);
+    else if (b.matches(".btn-typed")) {
+      var on1 = !pressed(b);
+      setBlk(sec, +b.closest(".blk").dataset.i, on1);
+      say(on1 ? "입력했다고 표시했습니다" : "입력 표시를 풀었습니다");
+    } else if (b.matches(".chk")) {
+      var on2 = !pressed(b), st = labSt(sec.id);
+      flip(st.c, +b.dataset.c, on2);
+      store.set("lab:" + sec.id, st);
+      paint(sec);
+      say(on2 ? "확인했습니다" : "확인을 풀었습니다");
+    } else if (b.matches(".btn-done")) {
+      var on3 = !pressed(b), no = labNo(sec), nx = +sec.dataset.n + 1;
+      store.set("done", flip(doneList(), sec.id, on3));
+      paint(sec);
+      say("실습 " + no + (on3 ? " 완료로 표시했습니다" : " 완료 표시를 풀었습니다"));
+      if (on3) toast("실습 " + no + " 완료로 표시했습니다.", nx < seq.length ? { label: "다음 →", fn: function () { go(nx); } } : null);
+      emit("done", { lab: sec.id, done: on3, id: sec.id, on: on3 });
+    } else if (b.matches(".t-go") && (t = tOf(sec))) tGo(t);
+    else if (b.matches(".t-rst") && (t = tOf(sec))) tReset(t);
+    else if (b.matches(".btn-file")) download(b.dataset.file);
+  });
+  // 직접 입력 블록: 손으로 치게 하려고 복사·잘라내기·끌기·선택을 막는다
+  ["copy", "cut", "contextmenu", "selectstart", "dragstart"].forEach(function (k) {
+    document.addEventListener(k, function (ev) {
+      var n = ev.target && ev.target.nodeType === 1 ? ev.target : ev.target && ev.target.parentNode;
+      if (n && n.closest && n.closest(".blk.type")) ev.preventDefault();
+    });
+  });
+  function labSync() { $$("section.lab").forEach(function (s) { paint(s); var t = tOf(s); if (t) tReset(t, true); }); }
+  labSync(); // 첫 show 보다 먼저 모든 실습의 상태를 되살린다
+
   window.WB = {
     seq: seq, meta: meta, store: store, on: on, toast: toast, go: go,
-    cur: function () { return cur; }
+    cur: function () { return cur; },
+    copyText: copyText, labSync: labSync
   };
 
   /* ---- 시작: 올바른 해시가 이기고, 해시가 없을 때만 이어서 하기를 묻는다 ---- */

@@ -343,6 +343,251 @@
     must(on && getComputedStyle(on, "::before").backgroundColor === rgb, "현재 눈금 색 " + (on && getComputedStyle(on, "::before").backgroundColor) + ", 강조색 " + rgb);
   });
 
+  /* ---- 실습 장 (Task 8) ---- 강의안 내용에 기대지 않는다: 첫 실습·첫 블록을 찾아 쓴다 */
+  var secOf = function (e) { return document.getElementById(e.id); };
+  var progN = function (sec) { var p = sec.querySelector(".prog-n"); return p ? +p.textContent.split("/")[0] : NaN; };
+  function labWith(sel) { // sel 이 있는 첫 실습으로 가서 [장, 요소, 순서표 행]
+    var l = labs().filter(function (e) { return secOf(e).querySelector(sel); })[0];
+    if (!l) return null;
+    WB.go(l.n);
+    return [secOf(l), secOf(l).querySelector(sel), l];
+  }
+  // navigator.clipboard / execCommand 를 잠시 바꿔 끼운다. 끝나면 꼭 되돌린다
+  async function withClip(write, exec, fn) {
+    var oldExec = document.execCommand;
+    Object.defineProperty(navigator, "clipboard", { value: write === undefined ? undefined : { writeText: write }, configurable: true });
+    if (exec) document.execCommand = exec;
+    try { return await fn(); } finally { delete navigator.clipboard; document.execCommand = oldExec; }
+  }
+  async function withClock(fn) { // Date.now 를 앞당길 수 있게
+    var real = Date.now, c = { off: 0 };
+    Date.now = function () { return real.call(Date) + c.off; };
+    try { return await fn(c); } finally { Date.now = real; }
+  }
+  var clk = function (sec) { return sec.querySelector(".t-clk").textContent; };
+  var mmss = function (s) { return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
+
+  check("lab.copy-ok", async function () {
+    var r = labWith(".blk.copy .btn-copy");
+    if (!r) return "건너뜀";
+    var b = r[1].closest(".blk"), got = null, before = progN(r[0]);
+    await withClip(function (t) { got = t; return Promise.resolve(); }, null, async function () {
+      r[1].click();
+      must(await until(function () { return b.classList.contains("is-done"); }), "블록에 is-done 이 붙지 않음");
+    });
+    must(got === b.getAttribute("data-text"), "받은 글이 data-text 와 다름");
+    must(r[1].textContent.trim() === "복사됨", "버튼 글 '" + r[1].textContent.trim() + "'");
+    must(progN(r[0]) === before + 1, "진행 " + before + " → " + progN(r[0]));
+  });
+  async function copyAll() {
+    var n = 0;
+    for (var i = 0; i < labs().length; i++) {
+      WB.go(labs()[i].n);
+      var bs = Array.from(secOf(labs()[i]).querySelectorAll(".blk.copy"));
+      for (var j = 0; j < bs.length; j++) {
+        var got = null, b = bs[j];
+        await withClip(function (t) { got = t; return Promise.resolve(); }, null, async function () {
+          b.querySelector(".btn-copy").click();
+          await until(function () { return got !== null; });
+        });
+        must(got === b.getAttribute("data-text"), labs()[i].id + " 블록 " + b.dataset.i + " 받은 글이 data-text 와 다름 (" + (got || "").length + "/" + b.getAttribute("data-text").length + "자)");
+        n++;
+      }
+    }
+    return n ? undefined : "건너뜀";
+  }
+  check("lab.copy-nasty", copyAll);
+  check("lab.copy-exact", copyAll);
+  check("lab.copy-fallback", async function () {
+    var got = null;
+    var ok = await withClip(undefined, function (c) { got = document.activeElement && document.activeElement.value; return c === "copy"; }, function () {
+      return WB.copyText("가<b>&\n줄");
+    });
+    must(ok === true, "execCommand 길에서 " + ok);
+    must(got === "가<b>&\n줄", "숨긴 칸의 글이 다름: " + JSON.stringify(got));
+  });
+  check("lab.copy-blocked", async function () {
+    var r = labWith(".blk.copy .btn-copy");
+    if (!r) return "건너뜀";
+    var old = WB.copyText, b = r[1].closest(".blk");
+    WB.copyText = function () { return Promise.resolve(false); };
+    try {
+      r[1].click();
+      must(await until(function () { return /복사하지 못했습니다/.test(txt("#toast")) && visible($("#toast")); }), "안내 알림 없음: " + txt("#toast"));
+      must(!b.classList.contains("is-done"), "실패했는데 is-done");
+    } finally { WB.copyText = old; }
+  });
+  check("lab.copy-fallback-toast", async function () {
+    var r = labWith(".blk.copy .btn-copy");
+    if (!r) return "건너뜀";
+    var b = r[1].closest(".blk");
+    await withClip(function () { return Promise.reject(new Error("막힘")); }, function () { return false; }, async function () {
+      r[1].click();
+      must(await until(function () { return txt("#toast") === "복사하지 못했습니다. 글을 직접 선택해 복사해 주세요."; }), "알림 '" + txt("#toast") + "'");
+    });
+    must(!b.classList.contains("is-done"), "실패했는데 is-done");
+    must(String(getSelection()).length > 0, "블록 글이 선택되지 않음");
+    must(!errors.length, "오류: " + errors.join(" | "));
+  });
+  check("lab.type-no-button", async function () {
+    var t = $$(".lab .blk.type");
+    if (!t.length) return "건너뜀";
+    t.forEach(function (b) { must(!b.querySelector(".btn-copy"), "직접 입력 블록 " + b.dataset.i + " 에 복사 버튼"); });
+  });
+  check("lab.type-copy-denied", async function () {
+    var r = labWith(".blk.type .blk-t");
+    if (!r) return "건너뜀";
+    ["copy", "cut", "contextmenu", "selectstart", "dragstart"].forEach(function (k) {
+      var ev = new Event(k, { bubbles: true, cancelable: true });
+      r[1].dispatchEvent(ev);
+      must(ev.defaultPrevented, k + " 이벤트가 막히지 않음");
+    });
+    must(getComputedStyle(r[1]).userSelect === "none", "user-select " + getComputedStyle(r[1]).userSelect);
+  });
+  check("lab.type-toggle", async function () {
+    var r = labWith(".blk.type .btn-typed");
+    if (!r) return "건너뜀";
+    var b = r[1].closest(".blk");
+    r[1].click();
+    must(r[1].getAttribute("aria-pressed") === "true" && b.classList.contains("is-done"), "켜지지 않음");
+    r[1].click();
+    must(r[1].getAttribute("aria-pressed") === "false" && !b.classList.contains("is-done"), "꺼지지 않음");
+  });
+  check("lab.check-toggle", async function () {
+    var r = labWith("button.chk");
+    if (!r) return "건너뜀";
+    var n0 = progN(r[0]);
+    r[1].click();
+    must(r[1].getAttribute("aria-pressed") === "true", "체크가 켜지지 않음");
+    must(progN(r[0]) === n0 + 1, "진행 " + n0 + " → " + progN(r[0]));
+    r[1].click();
+    must(r[1].getAttribute("aria-pressed") === "false" && progN(r[0]) === n0, "체크가 꺼지지 않음");
+  });
+  check("lab.persist", async function () {
+    var r = labWith("button.chk");
+    if (!r) return "건너뜀";
+    var sec = r[0], id = sec.id, c = +r[1].dataset.c, done = sec.querySelector(".btn-done");
+    r[1].click();
+    done.click();
+    var st = WB.store.get("lab:" + id);
+    must(st && Array.isArray(st.b) && Array.isArray(st.c) && st.c.indexOf(c) >= 0, "store lab:" + id + " = " + JSON.stringify(st));
+    must((WB.store.get("done") || []).indexOf(id) >= 0, "store done = " + JSON.stringify(WB.store.get("done")));
+    WB.go(0); WB.go(r[2].n);
+    must(r[1].getAttribute("aria-pressed") === "true" && done.getAttribute("aria-pressed") === "true", "다시 그린 뒤 상태가 사라짐");
+    // 화면만 지운 뒤 저장값으로 다시 칠한다 (다시 읽기와 같은 길)
+    r[1].setAttribute("aria-pressed", "false"); done.setAttribute("aria-pressed", "false");
+    WB.labSync();
+    must(r[1].getAttribute("aria-pressed") === "true" && done.getAttribute("aria-pressed") === "true", "labSync 가 저장값을 되살리지 못함");
+  });
+  async function doneCheck() {
+    var r = labWith(".btn-done");
+    if (!r) return "건너뜀";
+    var sec = r[0], n = r[2].n, tk = $('#prog .tk[data-go="' + n + '"]'), li = $('#dl button[data-go="' + n + '"]').parentNode;
+    r[1].click();
+    must(r[1].getAttribute("aria-pressed") === "true", "완료가 눌리지 않음");
+    must(tk.classList.contains("dn") && li.classList.contains("dn"), "눈금·목록에 dn 없음");
+    must((WB.store.get("done") || []).indexOf(sec.id) >= 0, "store done 에 " + sec.id + " 없음");
+    must(/실습 \d+ 완료로 표시했습니다/.test(txt("#sr")), "알림 문구 '" + txt("#sr") + "'");
+    r[1].click();
+    must(!tk.classList.contains("dn") && (WB.store.get("done") || []).indexOf(sec.id) < 0, "다시 눌러도 풀리지 않음");
+  }
+  check("lab.done", doneCheck);
+  check("lab.done-tick", doneCheck);
+  check("lab.timer-run", async function () {
+    var r = labWith(".timer[data-min]");
+    if (!r) return "건너뜀";
+    var sec = r[0], total = Math.round(parseFloat(r[1].dataset.min) * 60);
+    await withClock(async function (c) {
+      sec.querySelector(".t-go").click();
+      must(sec.querySelector(".t-go").textContent.trim() === "일시정지", "버튼 글 " + sec.querySelector(".t-go").textContent);
+      c.off = 3000;
+      must(await until(function () { return clk(sec) === mmss(total - 3); }), "표시 " + clk(sec) + ", 기대 " + mmss(total - 3));
+      sec.querySelector(".t-go").click();
+      must(sec.querySelector(".t-go").textContent.trim() === "계속", "멈춘 뒤 버튼 글 " + sec.querySelector(".t-go").textContent);
+    });
+  });
+  check("lab.timer-wallclock", async function () {
+    var r = labWith(".timer[data-min]");
+    if (!r) return "건너뜀";
+    var sec = r[0], total = Math.round(parseFloat(r[1].dataset.min) * 60);
+    if (total < 62) return "건너뜀";
+    await withClock(async function (c) {
+      sec.querySelector(".t-go").click();
+      c.off = 61000;
+      must(await until(function () { return clk(sec) === mmss(total - 61); }), "표시 " + clk(sec) + ", 기대 " + mmss(total - 61));
+    });
+  });
+  check("lab.timer-leave", async function () {
+    var r = labWith(".timer[data-min]");
+    if (!r) return "건너뜀";
+    var sec = r[0], go = sec.querySelector(".t-go");
+    await withClock(async function (c) {
+      go.click();
+      WB.go(r[2].n === 0 ? 1 : 0);
+      must(go.textContent.trim() === "계속", "다른 장으로 가도 멈추지 않음 (" + go.textContent + ")");
+      var t = clk(sec);
+      c.off = 5000;
+      await sleep(400);
+      must(clk(sec) === t, "멈췄는데 시간이 흐름 " + t + " → " + clk(sec));
+    });
+  });
+  check("lab.timer-end", async function () {
+    var r = labWith(".timer[data-min]");
+    if (!r) return "건너뜀";
+    var sec = r[0], old = r[1].dataset.min, got = null;
+    WB.on("timer", function (d) { if (d.state === "over") got = d; });
+    r[1].dataset.min = "0.05";
+    try {
+      sec.querySelector(".t-rst").click();
+      must(clk(sec) === "00:03", "0.05분 표시 " + clk(sec));
+      await withClock(async function (c) {
+        sec.querySelector(".t-go").click();
+        c.off = 4000;
+        must(await until(function () { return r[1].classList.contains("is-over"); }), "is-over 없음, 표시 " + clk(sec));
+      });
+      must(clk(sec) === "00:00", "끝 표시 " + clk(sec));
+      must(txt("#toast") === "시간이 다 됐습니다", "알림 '" + txt("#toast") + "'");
+      must(got && got.lab === sec.id, "timer over 이벤트 없음");
+    } finally { r[1].dataset.min = old; sec.querySelector(".t-rst").click(); }
+  });
+  check("lab.file", async function () {
+    var r = labWith(".btn-file[data-file]");
+    if (!r) return "건너뜀";
+    var a = null, href = "";
+    function grab(ev) { var x = ev.target; if (x.tagName === "A" && x.hasAttribute("download")) { a = x.getAttribute("download"); href = x.href; ev.preventDefault(); } }
+    document.addEventListener("click", grab, true);
+    try { r[1].click(); } finally { document.removeEventListener("click", grab, true); }
+    must(a === r[1].dataset.file, "download='" + a + "', 기대 '" + r[1].dataset.file + "'");
+    must(/^blob:/.test(href), "주소가 blob 이 아님: " + href);
+  });
+  check("lab.keyboard", async function () {
+    if (!labs().length) return "건너뜀";
+    $$(".lab .btn-copy, .lab .btn-typed, .lab .chk, .lab .btn-done, .lab .btn-file, .lab .t-go, .lab .t-rst").forEach(function (x) {
+      must(x.tagName === "BUTTON" || x.tabIndex >= 0, "키보드로 못 가는 조작 " + x.className);
+    });
+  });
+  check("lab.narrow", async function () {
+    if (!labs().length) return "건너뜀";
+    for (var i = 0; i < labs().length; i++) {
+      WB.go(labs()[i].n);
+      await frame();
+      var v = $("#labv"), s = secOf(labs()[i]);
+      must(v.scrollWidth <= v.clientWidth, labs()[i].id + " #labv 가로 넘침 " + v.scrollWidth + " > " + v.clientWidth);
+      must(document.documentElement.scrollWidth <= innerWidth, labs()[i].id + " 페이지 가로 넘침 " + document.documentElement.scrollWidth);
+      must(s.scrollWidth <= s.clientWidth, labs()[i].id + " 장 가로 넘침 " + s.scrollWidth + " > " + s.clientWidth);
+    }
+  });
+  check("lab.isolated", async function () {
+    var r = labWith(".btn-done");
+    if (!r) return "건너뜀";
+    var k = "wb:other:done";
+    try {
+      localStorage.setItem(k, '["zz"]');
+      r[1].click(); r[1].click();
+      must(localStorage.getItem(k) === '["zz"]', "다른 강의안 키가 바뀜: " + localStorage.getItem(k));
+    } finally { localStorage.removeItem(k); }
+  });
+
   /* ---- 실행기 ---- */
   function snapshot() {
     var pre = "wb:" + WB.meta.id + ":", s = {};
@@ -357,6 +602,7 @@
       for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k.indexOf(s.pre) === 0 && !(k in s.store)) localStorage.removeItem(k); }
       Object.keys(s.store).forEach(function (k) { localStorage.setItem(k, s.store[k]); });
     } catch (e) {}
+    if (WB.labSync) WB.labSync(); // 실습 화면(체크·완료·타이머)을 되돌린 저장값대로 다시 칠한다
     await frame();
   }
   async function run() {
