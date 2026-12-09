@@ -1,0 +1,135 @@
+#!/usr/bin/env python3
+"""slides.md -> dist/index.html (파일 하나, 외부 요청 0건). 표준 라이브러리만 쓴다."""
+import base64, html, json, mimetypes, re, sys
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE))
+from wb_parse import parse  # noqa: E402
+from wb_render import render  # noqa: E402
+
+LIMIT = 5 * 1024 * 1024
+FONTS = [(400, "WorkbookSans-400.woff2"), (700, "WorkbookSans-700.woff2"), (800, "WorkbookSans-800.woff2")]
+
+
+def fail(msg):
+    print(msg, file=sys.stderr)
+    sys.exit(1)
+
+
+def safe_read(folder, rel, what):  # folder: 이 밖으로 나가면 오류
+    """폴더 밖(절대 경로, ..)은 읽지 않는다. 없으면 빌드 오류."""
+    base = folder.resolve()
+    p = (base / rel).resolve() if not Path(rel).is_absolute() else None
+    if p is None or (p != base and base not in p.parents):
+        fail("빌드 오류: %s '%s' 은(는) 허용된 폴더 밖이라 읽을 수 없습니다." % (what, rel))
+    if not p.is_file():
+        fail("빌드 오류: %s '%s' 파일이 없습니다." % (what, rel))
+    return p.read_bytes()
+
+
+def mime_of(name):
+    return mimetypes.guess_type(name)[0] or "application/octet-stream"
+
+
+def js_json(obj):
+    # <script> 안에서 본문이 태그를 닫지 못하게 한다
+    t = json.dumps(obj, ensure_ascii=False).replace("</", "<\\/").replace("<!--", "<\\!--")
+    return re.sub(r"<(?=script)", "\\\\u003c", t, flags=re.I)  # 리터럴 <script 도 남기지 않는다
+
+
+def b64(raw):
+    return base64.b64encode(raw).decode("ascii")
+
+
+def tpl_file(name):
+    return (HERE / name).read_text(encoding="utf-8")
+
+
+def font_css():
+    out = []
+    for w, f in FONTS:
+        raw = (HERE / "fonts" / f).read_bytes()
+        out.append('@font-face{font-family:"Workbook Sans";font-weight:%d;font-style:normal;font-display:swap;'
+                   'src:url(data:font/woff2;base64,%s) format("woff2")}' % (w, b64(raw)))
+    return "\n".join(out)
+
+
+def progress_and_list(seq, parts):
+    groups = []
+    for i in range(len(parts)):
+        ticks = "".join(
+            '<button class="tk%s" data-go="%d" title="%s" aria-label="%s"></button>'
+            % (" lb" if e["t"] == "l" else "", e["n"], html.escape(e["title"], True), html.escape(e["title"], True))
+            for e in seq if e["part"] == i)
+        groups.append('<div class="pgrp" data-part="%d">%s</div>' % (i, ticks))
+    items = []
+    for e in seq:
+        name = ("실습 %s · " % e["no"] if e["t"] == "l" else "%d쪽 · " % e["pg"]) + e["title"]
+        q = html.escape((e["title"] + " " + e["id"] + " " + e["no"]).lower().strip(), True)
+        items.append('<li data-q="%s"><button data-go="%d">%s</button></li>' % (q, e["n"], html.escape(name)))
+    return "".join(groups), "\n".join(items)
+
+
+def build(folder, check=False, md=None):
+    folder = Path(folder).resolve()
+    md_path = Path(md) if md else folder / "slides.md"
+    if not md_path.is_file():
+        fail("빌드 오류: %s 파일이 없습니다." % md_path.name)
+    deck = parse(md_path.read_text(encoding="utf-8"))
+    r = render(deck)
+    meta = deck["meta"]
+
+    slides, labs = r["slides_html"], r["labs_html"]
+    for src in r["images"]:
+        raw = safe_read(folder, src, "이미지")
+        uri = "data:%s;base64,%s" % (mime_of(src), b64(raw))
+        for h in ('src="%s"' % html.escape(src, True),):
+            slides, labs = slides.replace(h, 'src="%s"' % uri), labs.replace(h, 'src="%s"' % uri)
+
+    files = {n: {"mime": mime_of(n), "b64": b64(safe_read(folder / "files", n, "내려받기 파일"))} for n in r["files"]}
+    prog, lst = progress_and_list(r["seq"], r["parts"])
+
+    css = font_css() + "\n" + (folder / "styles.css").read_text(encoding="utf-8")
+    if re.fullmatch(r"#[0-9a-fA-F]{3,8}", str(meta.get("accent", ""))):
+        css += "\n:root{--mark:%s}" % meta["accent"]
+    seq_data = {"id": meta.get("id", ""), "title": meta.get("title", ""), "org": meta.get("org", ""),
+                "total": sum(1 for e in r["seq"] if e["t"] == "s"), "seq": r["seq"], "parts": r["parts"]}
+    data = "".join('<script type="application/json" id="%s">%s</script>\n' % (i, js_json(o))
+                   for i, o in (("wb-seq", seq_data), ("wb-files", files), ("wb-icons", {}), ("wb-wasm", "")))
+    js = (folder / "engine.js").read_text(encoding="utf-8") + "\n" + (folder / "icons.js").read_text(encoding="utf-8")
+
+    parts = {"<!--WB:TITLE-->": html.escape(meta.get("title", "")), "/*WB:CSS*/": css, "<!--WB:PROG-->": prog,
+             "<!--WB:SLIDES-->": slides, "<!--WB:LABS-->": labs, "<!--WB:LIST-->": lst,
+             "<!--WB:DATA-->": data, "/*WB:JS*/": js}
+    # 한 번에 치환해야 본문 속 자리표시가 다시 치환되지 않는다
+    page = re.sub("|".join(re.escape(k) for k in parts), lambda m: parts[m.group(0)], (folder / "shell.html").read_text(encoding="utf-8"))
+    if check:
+        page = page.replace("</body>", "<script>%s</script>\n</body>" % (folder / "selfcheck.js").read_text(encoding="utf-8"))
+
+    out = folder / "dist" / ("check.html" if check else "index.html")
+    out.parent.mkdir(exist_ok=True)
+    out.write_text(page, encoding="utf-8")
+    size = out.stat().st_size
+    print("dist/%s — %.2fMB (장 %d개)" % (out.name, size / 1024 / 1024, len(r["seq"])))
+    if size > LIMIT:
+        print("경고: 파일이 5MB를 넘었습니다. 이미지나 내려받기 파일을 줄이세요.")
+    return out
+
+
+def main(argv):
+    check, md = False, None
+    a = list(argv)
+    while a:
+        x = a.pop(0)
+        if x == "--check":
+            check = True
+        elif x == "--md" and a:
+            md = a.pop(0)
+        else:
+            fail("사용법: python3 build.py [--check] [--md 파일.md]")
+    build(HERE, check=check, md=md)
+
+
+if __name__ == "__main__":
+    main(sys.argv[1:])
