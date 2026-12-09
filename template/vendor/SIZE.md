@@ -27,3 +27,16 @@ lecture-deck 기준 체크섬: 341c50fc5a24e60e547f12b2794b93d6a0871866
 | 글꼴 합계 | 554,548 | 739,400 |
 
 재생기 + 글꼴 base64 합: 2,588,292 바이트 (관문 3MB = 3,000,000 바이트): 통과.
+
+
+# 아이콘을 넣은 뒤 페이지 크기 (Task 9)
+
+재생기 JS(IIFE로 감싼 따로 된 `<script>`), wasm base64(`wb-wasm`), 아이콘 세 개 base64(`wb-icons`), 정지 그림 svg 를 넣은 빌드.
+
+| 빌드 | 바이트 | 빌드가 찍은 줄 |
+|---|---|---|
+| `template/slides.md` → dist/index.html | 2,615,861 | `dist/index.html — 2.49MB (장 9개)` |
+| `tests/fixtures/check.md` → dist/check.html (점검 스크립트 포함) | — | `dist/check.html — 2.53MB (장 8개)` |
+
+아이콘 파일: copy.lottie 1,711 · done.lottie 1,650 · timer.lottie 1,565 바이트(각 20KB 이하).
+관문 3MB(3,000,000 바이트) 이하: 통과.

@@ -57,6 +57,35 @@ def font_css():
     return "\n".join(out)
 
 
+ICONS = ("copy", "done", "timer")
+
+
+def vendor_read(rel):
+    p = HERE / rel
+    if not p.is_file():
+        fail("빌드 오류: %s 파일이 없습니다. 스킬의 template 폴더를 통째로 다시 복사하세요." % rel)
+    return p.read_bytes()
+
+
+def icon_svg(name, cls):
+    """정지 그림: 아이콘 자리에 먼저 그려 둔다(재생기가 안 떠도 보이게). 화면 읽기에서는 숨긴다."""
+    svg = vendor_read("icons/%s.svg" % name).decode("utf-8").strip()
+    return svg.replace("<svg ", '<svg class="%s" aria-hidden="true" focusable="false" ' % cls, 1)
+
+
+def icon_spans(page):
+    for k in ICONS:
+        body = (icon_svg(k, "ico-s") if k == "timer"
+                else icon_svg(k, "ico-s ico-off") + icon_svg(k + "-on", "ico-s ico-on"))
+        page = page.replace('<span class="ico" data-icon="%s"></span>' % k, '<span class="ico" data-icon="%s">%s</span>' % (k, body))
+    return page
+
+
+def player_script():
+    # 재생기는 최상위에 const 이름을 선언하므로 IIFE 로 감싼 따로 된 script 에 둔다(window.DotLottie 만 밖으로)
+    return "<script>(function(){%s\n})();</script>\n" % vendor_read("vendor/dotlottie-player.js").decode("utf-8")
+
+
 def progress_and_list(seq, parts):
     groups = []
     for i in range(len(parts)):
@@ -84,7 +113,7 @@ def build(folder, check=False, md=None):
     r = render(deck)
     meta = deck["meta"]
 
-    slides, labs = r["slides_html"], r["labs_html"]
+    slides, labs = r["slides_html"], icon_spans(r["labs_html"])
     for src in r["images"]:
         raw = safe_read(folder, src, "이미지")
         uri = "data:%s;base64,%s" % (mime_of(src), b64(raw))
@@ -100,7 +129,10 @@ def build(folder, check=False, md=None):
     seq_data = {"id": meta.get("id", ""), "title": meta.get("title", ""), "org": meta.get("org", ""),
                 "total": sum(1 for e in r["seq"] if e["t"] == "s"), "seq": r["seq"], "parts": r["parts"]}
     data = "".join('<script type="application/json" id="%s">%s</script>\n' % (i, js_json(o))
-                   for i, o in (("wb-seq", seq_data), ("wb-files", files), ("wb-icons", {}), ("wb-wasm", "")))
+                   for i, o in (("wb-seq", seq_data), ("wb-files", files),
+                                ("wb-icons", {k: b64(vendor_read("icons/%s.lottie" % k)) for k in ICONS}),
+                                ("wb-wasm", b64(vendor_read("vendor/dotlottie-player.wasm")))))
+    data += player_script()
     js = (folder / "engine.js").read_text(encoding="utf-8") + "\n" + (folder / "icons.js").read_text(encoding="utf-8")
 
     parts = {"<!--WB:TITLE-->": html.escape(meta.get("title", "")), "/*WB:CSS*/": css, "<!--WB:PROG-->": prog,

@@ -834,9 +834,10 @@ pre.blk-t {
   background: var(--lab2);
 }
 .timer { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.timer .ico { display: none; }
 .t-clk {
-  grid-column: 1 / -1;
+  grid-column: 2;
+  grid-row: 1;
+  align-self: center;
   font-size: 44px;
   font-weight: 800;
   line-height: 1.1;
@@ -850,7 +851,24 @@ pre.blk-t {
 .prog[hidden] { display: none; }
 .lab .btn-done { width: 100%; min-height: 52px; background: var(--mark); color: var(--ink); border-color: var(--mark); }
 .lab .btn-done[aria-pressed="true"] { background: transparent; color: var(--okl); border: 2px solid var(--okl); }
-.btn-done .ico { display: none; }
+
+/* 반응하는 아이콘 (Task 9): 정지 그림(svg)이 기본, html.wb-player 일 때만 canvas */
+.ico { display: inline-grid; flex: none; place-items: center; }
+.ico > * { grid-area: 1 / 1; width: 100%; height: 100%; }
+.ico canvas { display: none; pointer-events: none; }
+.ico .ico-on, .ico.on .ico-off { display: none; }
+.ico.on .ico-on { display: block; }
+html.wb-player .ico canvas { display: block; }
+html.wb-player .ico .ico-s { display: none; }
+.btn-copy, .lab .btn-done { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
+.btn-copy { padding-left: 10px !important; }
+.btn-copy .ico { width: 28px; height: 28px; }
+.btn-done .ico { width: 40px; height: 40px; margin-left: -8px; }
+.timer .ico { grid-column: 1; grid-row: 1; width: 88px; height: 88px; color: var(--labt); }
+@media (prefers-reduced-motion: no-preference) {
+  .timer.is-over .ico { animation: wb-shake .5s ease-in-out 1; }
+}
+@keyframes wb-shake { 0%, 100% { transform: none; } 15%, 55% { transform: translateX(-5px); } 35%, 75% { transform: translateX(5px); } }
 
 @media (max-width: 719.98px) {
   .lab { padding: 24px 16px 96px; gap: 24px; }

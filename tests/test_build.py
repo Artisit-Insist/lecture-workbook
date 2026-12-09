@@ -13,13 +13,14 @@ def build(*a, **k):
         return _build(*a, **k)
 
 FIX = ROOT / "tests" / "fixtures"
+VENDOR_JS = (ROOT / "template" / "vendor" / "dotlottie-player.js").read_text(encoding="utf-8")
 PNG = base64.b64decode(
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==")
 
 
 def make_deck(md="basic.md", text=None):
     d = Path(tempfile.mkdtemp())
-    shutil.copytree(ROOT / "template", d / "deck", ignore=shutil.ignore_patterns("vendor", "__pycache__"))
+    shutil.copytree(ROOT / "template", d / "deck", ignore=shutil.ignore_patterns("__pycache__"))
     deck = d / "deck"
     (deck / "slides.md").write_text(text if text is not None else (FIX / md).read_text(encoding="utf-8"), encoding="utf-8")
     return deck
@@ -47,6 +48,10 @@ class BuildTest(unittest.TestCase):
         self.assertIn("수요조사_예시.csv", h)
         pat = (r'<script[^>]+src=|<link[^>]+href=|url\(\s*["\']?https?:|@import|\bfetch\s*\('
                r'|XMLHttpRequest|sendBeacon|WebSocket|EventSource|import\s*\(')
+        # 내장 재생기(체크섬 고정 사본)는 fetch( 를 10번 담고 있다(src/URL 을 줄 때만 쓰는 길, 우리는 data 만 준다).
+        # 그 블록이 원본과 바이트까지 같은지 확인한 뒤 그 블록만 빼고 같은 패턴으로 본다.
+        self.assertEqual(h.count(VENDOR_JS), 1)
+        h = h.replace(VENDOR_JS, "")
         m = re.search(pat, h, re.I)
         self.assertIsNone(m, m and h[max(0, m.start() - 60):m.end() + 60])
 
@@ -73,9 +78,34 @@ class BuildTest(unittest.TestCase):
         self.assertTrue(raw.startswith("부서,"))
         self.assertTrue(f["수요조사_예시.csv"]["mime"])
 
-    def test_icons_wasm_placeholders(self):
-        self.assertEqual(data(self.h, "wb-icons"), {})
-        self.assertEqual(data(self.h, "wb-wasm"), "")
+    def test_icons_embedded(self):
+        ic = data(self.h, "wb-icons")
+        self.assertEqual(set(ic), {"copy", "done", "timer"})
+        for k, v in ic.items():
+            raw = base64.b64decode(v)
+            self.assertTrue(raw.startswith(b"PK"), k)  # .lottie 는 zip
+            self.assertEqual(raw, (ROOT / "template" / "icons" / (k + ".lottie")).read_bytes(), k)
+
+    def test_icon_budget(self):
+        for k in ("copy", "done", "timer"):
+            self.assertLessEqual((ROOT / "template" / "icons" / (k + ".lottie")).stat().st_size, 20 * 1024, k)
+
+    def test_wasm_and_player_embedded(self):
+        wasm = base64.b64decode(data(self.h, "wb-wasm"))
+        self.assertEqual(wasm, (ROOT / "template" / "vendor" / "dotlottie-player.wasm").read_bytes())
+        self.assertEqual(self.h.count(VENDOR_JS), 1)
+        # 재생기 JS 는 IIFE 로 감싼 따로 된 <script> 하나 (최상위 이름이 페이지 스크립트와 부딪치지 않게)
+        self.assertIn("<script>(function(){" + VENDOR_JS, self.h)
+
+    def test_fallback_svg_inline(self):
+        for k in ("copy", "done", "timer"):
+            spans = re.findall(r'<span class="ico" data-icon="%s">(.*?)</span>' % k, self.h, re.S)
+            self.assertTrue(spans, k)
+            for body in spans:
+                self.assertIn("<svg", body, k)
+                self.assertIn('aria-hidden="true"', body, k)
+        self.assertRegex(self.h, r'data-icon="copy">[^<]*<svg[^>]*class="ico-s ico-off".*?<svg[^>]*class="ico-s ico-on"')
+        self.assertNotRegex(self.h, r'<span class="ico" data-icon="\w+"></span>')
 
     def test_accent_after_styles(self):
         own = self.h.index("--mark:")  # styles.css 자신의 선언이 먼저

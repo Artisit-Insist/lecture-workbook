@@ -367,7 +367,7 @@
   var clk = function (sec) { return sec.querySelector(".t-clk").textContent; };
   var mmss = function (s) { return String(Math.floor(s / 60)).padStart(2, "0") + ":" + String(s % 60).padStart(2, "0"); };
 
-  check("lab.copy-ok", async function () {
+  async function copyOk() {
     var r = labWith(".blk.copy .btn-copy");
     if (!r) return "건너뜀";
     var b = r[1].closest(".blk"), got = null, before = progN(r[0]);
@@ -378,7 +378,8 @@
     must(got === b.getAttribute("data-text"), "받은 글이 data-text 와 다름");
     must(r[1].textContent.trim() === "복사됨", "버튼 글 '" + r[1].textContent.trim() + "'");
     must(progN(r[0]) === before + 1, "진행 " + before + " → " + progN(r[0]));
-  });
+  }
+  check("lab.copy-ok", copyOk);
   async function copyAll() {
     var n = 0;
     for (var i = 0; i < labs().length; i++) {
@@ -493,7 +494,7 @@
   }
   check("lab.done", doneCheck);
   check("lab.done-tick", doneCheck);
-  check("lab.timer-run", async function () {
+  async function timerRun() {
     var r = labWith(".timer[data-min]");
     if (!r) return "건너뜀";
     var sec = r[0], total = Math.round(parseFloat(r[1].dataset.min) * 60);
@@ -505,7 +506,8 @@
       sec.querySelector(".t-go").click();
       must(sec.querySelector(".t-go").textContent.trim() === "계속", "멈춘 뒤 버튼 글 " + sec.querySelector(".t-go").textContent);
     });
-  });
+  }
+  check("lab.timer-run", timerRun);
   check("lab.timer-wallclock", async function () {
     var r = labWith(".timer[data-min]");
     if (!r) return "건너뜀";
@@ -587,6 +589,102 @@
       must(localStorage.getItem(k) === '["zz"]', "다른 강의안 키가 바뀜: " + localStorage.getItem(k));
     } finally { localStorage.removeItem(k); }
   });
+
+  /* ---- 반응하는 아이콘 (Task 9) ---- icons.js 는 듣기만 한다. canvas 의 data-v 는 재생기에 마지막으로 보낸 값 */
+  var root = document.documentElement;
+  var shown = function (el) { return !!el && getComputedStyle(el).display !== "none" && el.getBoundingClientRect().width > 0; };
+  var cv = function (sec, sel) { return sec.querySelector(sel + " canvas[data-icon]"); };
+  check("icon.player-up", async function () {
+    if (!$$(".ico[data-icon]").length) return "건너뜀";
+    must(await until(function () { return root.classList.contains("wb-player"); }, 3500), "html.wb-player 가 붙지 않음");
+    var picks = [["copy", ".btn-copy"], ["done", ".btn-done"], ["timer", ".timer"]], seen = {};
+    labs().forEach(function (e) {
+      WB.go(e.n);
+      picks.forEach(function (k) {
+        var c = cv(secOf(e), k[1]);
+        if (!c) return;
+        must(c.getAttribute("aria-hidden") === "true" && getComputedStyle(c).pointerEvents === "none", k[0] + " canvas 가 숨김/클릭 막힘이 아님");
+        must(shown(c) && c.width > 0 && c.height > 0, e.id + " " + k[0] + " canvas 크기가 0");
+        must(!shown(c.parentNode.querySelector(".ico-s")), e.id + " " + k[0] + " 재생기가 떴는데 정지 그림이 보임");
+        seen[k[0]] = 1;
+      });
+    });
+    must(seen.done, "done canvas 가 하나도 없음");
+  });
+  check("icon.offline", async function () {
+    await until(function () { return root.classList.contains("wb-player"); }, 3500);
+    var ext = performance.getEntriesByType("resource").filter(function (e) { return /^http/.test(e.name); });
+    must(ext.length === 0, "외부 요청: " + ext.map(function (e) { return e.name; }).join(", "));
+  });
+  check("icon.copy-reacts", async function () {
+    var r = labWith(".blk.copy .btn-copy");
+    if (!r) return "건너뜀";
+    must(await until(function () { return root.classList.contains("wb-player"); }, 3500), "재생기가 뜨지 않음");
+    var c = cv(r[0], ".btn-copy");
+    await withClip(function () { return Promise.resolve(); }, null, async function () {
+      r[1].click();
+      must(await until(function () { return c.dataset.v === "on"; }), "복사 뒤 data-v " + c.dataset.v);
+    });
+    await sleep(1300);
+    must(c.dataset.v === "on", "1.3초에 벌써 " + c.dataset.v);
+    must(await until(function () { return c.dataset.v === "off"; }, 900), "1.6초 뒤 data-v " + c.dataset.v);
+  });
+  check("icon.done-restored", async function () {
+    var r = labWith(".btn-done");
+    if (!r) return "건너뜀";
+    must(await until(function () { return root.classList.contains("wb-player"); }, 3500), "재생기가 뜨지 않음");
+    var c = cv(r[0], ".btn-done");
+    WB.store.set("done", [r[0].id]);
+    WB.labSync(); // 다시 읽기와 같은 길: 이벤트 없이 저장값으로 칠한다
+    must(await until(function () { return c.dataset.v === "on"; }), "저장된 완료로 칠한 뒤 data-v " + c.dataset.v);
+    r[1].click(); // 사용자가 풀면 따라 꺼진다
+    must(await until(function () { return c.dataset.v === "off"; }), "완료를 푼 뒤 data-v " + c.dataset.v);
+  });
+  check("icon.timer-follows", async function () {
+    var r = labWith(".timer[data-min]");
+    if (!r) return "건너뜀";
+    must(await until(function () { return root.classList.contains("wb-player"); }, 3500), "재생기가 뜨지 않음");
+    var sec = r[0], c = cv(sec, ".timer"), total = Math.round(parseFloat(r[1].dataset.min) * 60);
+    must(c.dataset.v === "100", "처음 data-v " + c.dataset.v);
+    await withClock(async function (k) {
+      sec.querySelector(".t-go").click();
+      k.off = total * 500;
+      must(await until(function () { return Math.abs(+c.dataset.v - 50) <= 1; }, 1500), "절반 지났을 때 data-v " + c.dataset.v);
+      sec.querySelector(".t-rst").click();
+      must(c.dataset.v === "100", "다시 뒤 data-v " + c.dataset.v);
+    });
+  });
+  // 정지 그림 판: 모션 줄이기 판에서 돈다(재생기를 안 띄우는 길은 ?noplayer=1 과 같다)
+  check("icon.reduced", async function () {
+    await sleep(300);
+    must(!root.classList.contains("wb-player"), "모션 줄이기인데 wb-player");
+  }, "reduced");
+  check("icon.fallback", async function () {
+    if (!labs().length) return "건너뜀";
+    must(!root.classList.contains("wb-player"), "wb-player 가 붙음");
+    $$(".ico[data-icon]").forEach(function (s) {
+      var c = s.querySelector("canvas");
+      must(!c || getComputedStyle(c).display === "none", s.dataset.icon + " canvas 가 보임");
+    });
+    var r = labWith(".btn-done");
+    must(shown(r[0].querySelector(".btn-done .ico-off")) && !shown(r[0].querySelector(".btn-done .ico-on")), "완료 전 정지 그림이 done.svg 가 아님");
+    await doneCheck(); // 누르고 → 풀기
+    r[1].click();
+    must(shown(r[0].querySelector(".btn-done .ico-on")), "완료 뒤 done-on.svg 가 안 보임");
+    if (labWith(".blk.copy .btn-copy")) {
+      await copyOk();
+      var b = $$(".lab:not([hidden]) .btn-copy")[0];
+      must(shown(b.querySelector(".ico-on")), "복사 뒤 copy-on.svg 가 안 보임");
+      must(await until(function () { return shown(b.querySelector(".ico-off")); }, 2000), "1.6초 뒤 copy.svg 로 돌아오지 않음");
+    }
+    var t = labWith(".timer[data-min]");
+    if (t) {
+      await timerRun();
+      var arc = t[1].querySelector(".arc"), total = Math.round(parseFloat(t[1].dataset.min) * 60);
+      var want = (total - 3) / total * 100 - 100;
+      must(Math.abs(parseFloat(arc.getAttribute("stroke-dashoffset")) - want) <= 1, "남은 호 dashoffset " + arc.getAttribute("stroke-dashoffset") + ", 기대 " + want.toFixed(1));
+    }
+  }, "reduced");
 
   /* ---- 실행기 ---- */
   function snapshot() {

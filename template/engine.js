@@ -356,6 +356,7 @@
     if (t.end) t.left = Math.max(0, t.end - Date.now());
     var s = Math.ceil(t.left / 1000);
     t.el.querySelector(".t-clk").textContent = pad(Math.floor(s / 60)) + ":" + pad(s % 60);
+    if (s !== t.ls) { t.ls = s; tEmit(t, "tick"); } // 표시 초가 바뀔 때마다(아이콘이 남은 비율을 따라간다)
     if (t.end && t.left <= 0) {
       tStop(t);
       t.el.classList.add("is-over");
