@@ -8,12 +8,41 @@
 <style>/*WB:CSS*/</style>
 </head>
 <body>
-<header class="top"><nav class="prog"><!--WB:PROG--></nav></header>
-<main class="stage">
-<!--WB:SLIDES-->
-<!--WB:LABS-->
-</main>
-<aside class="drawer"><ul class="list"><!--WB:LIST--></ul></aside>
+<header id="bar">
+<button id="home" type="button" aria-label="첫 장으로">처음</button>
+<span id="pill"></span>
+<button id="bList" type="button" aria-controls="dl" aria-label="목록 열기 (L)">목록</button>
+<button id="bHelp" type="button" aria-controls="dh" aria-label="도움말 열기 (?)">도움말</button>
+<button id="bFs" type="button" aria-label="전체 화면 (F)">전체 화면</button>
+</header>
+<nav id="prog" aria-label="진행"><!--WB:PROG--></nav>
+<div id="view"><div id="stage"><!--WB:SLIDES--></div></div>
+<main id="labv" hidden><!--WB:LABS--></main>
+<footer id="ctl">
+<button id="prev" type="button">‹ 이전</button>
+<button id="next" type="button">다음 ›</button>
+</footer>
+<div id="wipe" hidden aria-hidden="true"></div>
+<div id="toast" role="status" hidden></div>
+<div id="scrim" hidden></div>
+<aside id="dl" aria-label="목록" hidden>
+<input id="q" type="search" placeholder="제목이나 번호로 찾기" aria-label="장 찾기" autocomplete="off">
+<ul class="list"><!--WB:LIST--></ul>
+</aside>
+<aside id="dh" aria-label="도움말" tabindex="-1" hidden>
+<h2>도움말</h2>
+<dl>
+<dt>→ / PageDown</dt><dd>다음 장</dd>
+<dt>← / PageUp</dt><dd>이전 장</dd>
+<dt>Home / End</dt><dd>첫 장 / 마지막 장</dd>
+<dt>L</dt><dd>목록 열기</dd>
+<dt>?</dt><dd>도움말 열기</dd>
+<dt>F</dt><dd>전체 화면</dd>
+<dt>Esc</dt><dd>열린 창 닫기</dd>
+</dl>
+<p>휴대폰에서는 화면을 좌우로 쓸어 넘깁니다. 진도는 이 브라우저에만 저장됩니다.</p>
+</aside>
+<div id="sr" aria-live="polite"></div>
 <!--WB:DATA-->
 <script>/*WB:JS*/</script>
 </body>

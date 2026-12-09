@@ -1,0 +1,267 @@
+/* WBCHECK — check.html 전용 화면 점검. 배포본(index.html)에는 들어가지 않는다.
+   check.py 가 같은 페이지를 네 판으로 연다: 기본(main), ?nostore=1(nostore), ?pass=reduced, ?pass=resume.
+   각 판에서는 그 판에 속한 항목만 돈다. 결과는 script#wb-check 에 {"WBCHECK": true, "results": T, "width": innerWidth}.
+
+   항목 더하는 법: check("이름", async function () { ... }, "판")  — 판을 빼면 main.
+   - 통과: 그냥 끝내면 된다. 해당 없음: return "건너뜀".
+   - 실패: must(조건, "설명") 이 예외를 던진다. 다른 예외도 실패로 적힌다(멈추지 않음, 항목당 5초 제한).
+   - 항목이 끝나면 장 위치·열린 서랍·wb:<id>: 저장값이 항목 시작 전으로 돌아간다. */
+(function () {
+  "use strict";
+  var T = [], Q = [];
+  var P = new URLSearchParams(location.search);
+  var PASS = P.get("nostore") === "1" ? "nostore" : (P.get("pass") || "main");
+  var errors = [];
+  window.addEventListener("error", function (e) { errors.push(String(e.message || e)); });
+  window.addEventListener("unhandledrejection", function (e) { errors.push(String(e.reason)); });
+
+  function check(name, fn, pass) { Q.push({ name: name, fn: fn, pass: pass || "main" }); }
+  function must(c, msg) { if (!c) throw new Error(msg); }
+  var $ = function (s) { return document.querySelector(s); };
+  var $$ = function (s) { return Array.prototype.slice.call(document.querySelectorAll(s)); };
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var frame = function () { return new Promise(function (r) { requestAnimationFrame(function () { r(); }); }); };
+  async function until(f, ms) { var end = Date.now() + (ms || 1000); while (!f() && Date.now() < end) await sleep(20); return f(); }
+
+  // 순서표에서 기대값을 계산하는 도우미 (강의안 내용에 기대지 않는다)
+  var seq = function () { return WB.seq; };
+  var last = function () { return WB.seq.length - 1; };
+  var labs = function () { return WB.seq.filter(function (e) { return e.t === "l"; }); };
+  var hashOf = function (e) { return e.t === "s" ? "#" + e.pg : "#p" + e.no; };
+  var pillOf = function (e) { return e.t === "s" ? "교안 " + e.pg + " / " + WB.meta.total + "쪽" : "실습 " + e.no; };
+  var placeOf = function (e) { return e.t === "s" ? "교안 " + e.pg + "쪽" : "실습 " + e.no; };
+  function labelsOf(n) {
+    var s = WB.seq, e = s[n], p = s[n - 1], x = s[n + 1];
+    var prev = !p ? "‹ 이전" : e.t === "l" ? (p.t === "s" ? "‹ 교안 " + p.pg + "쪽" : "‹ 실습 " + p.no) : "‹ 이전";
+    var next = !x ? "끝" : x.t === "l" ? "실습 " + x.no + " 시작 ▶" : e.t === "l" ? "교안 " + x.pg + "쪽 ›" : "다음 ›";
+    return { prev: prev, next: next };
+  }
+  var txt = function (s) { var el = $(s); return el ? el.textContent.trim() : null; };
+  var visible = function (el) { return !!el && !el.hidden && !el.closest("[hidden]"); };
+  function key(target, k) { target.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true })); }
+  async function setHash(h) { location.hash = h; await sleep(50); await frame(); }
+
+  /* ---- 장 넘김 (Task 6) ---- */
+  check("nav.first-page", async function () {
+    must(WB.cur() === 0, "cur()=" + WB.cur());
+    must(location.hash === hashOf(seq()[0]), "해시 " + location.hash + ", 기대 " + hashOf(seq()[0]));
+    must(visible(document.getElementById(seq()[0].id)), "첫 장이 보이지 않음");
+  });
+  check("nav.next-prev", async function () {
+    if (last() < 1) return "건너뜀";
+    WB.go(1);
+    must(WB.cur() === 1, "go(1) 뒤 cur()=" + WB.cur());
+    $("#prev").click();
+    must(WB.cur() === 0, "이전 클릭 뒤 cur()=" + WB.cur());
+  });
+  check("nav.clamp", async function () {
+    WB.go(-5);
+    must(WB.cur() === 0, "go(-5) → " + WB.cur());
+    WB.go(999);
+    must(WB.cur() === last(), "go(999) → " + WB.cur());
+  });
+  check("nav.hash-slide", async function () {
+    var ss = seq().filter(function (e) { return e.t === "s" && e.n > 0; });
+    var e = ss.filter(function (x) { return x.pg === 3; })[0] || ss[ss.length - 1];
+    if (!e) return "건너뜀";
+    await setHash("#" + e.pg);
+    must(await until(function () { return WB.cur() === e.n; }), "#" + e.pg + " → cur()=" + WB.cur() + ", 기대 " + e.n);
+    must(visible(document.getElementById(e.id)), e.id + " 가 보이지 않음");
+  });
+  check("nav.hash-lab", async function () {
+    var e = labs()[0];
+    if (!e) return "건너뜀";
+    await setHash("#p" + e.no);
+    must(await until(function () { return WB.cur() === e.n; }), "#p" + e.no + " → cur()=" + WB.cur());
+    must(document.body.classList.contains("m-lab") && !document.body.classList.contains("m-lec"), "body 클래스: " + document.body.className);
+    must(visible(document.getElementById(e.id)), e.id + " 가 보이지 않음");
+  });
+  check("nav.hash-bad", async function () {
+    var bad = ["#999", "#p99", "#아무말"];
+    for (var i = 0; i < bad.length; i++) {
+      WB.go(last());
+      await setHash(bad[i]);
+      must(await until(function () { return WB.cur() === 0; }), bad[i] + " → cur()=" + WB.cur());
+      must(location.hash === hashOf(seq()[0]), bad[i] + " 뒤 해시가 " + location.hash);
+    }
+  });
+  check("nav.pill-slide", async function () {
+    var e = seq().filter(function (x) { return x.t === "s"; }).pop();
+    if (!e) return "건너뜀";
+    WB.go(e.n);
+    must(txt("#pill") === pillOf(e), "위치 표시 '" + txt("#pill") + "', 기대 '" + pillOf(e) + "'");
+    must(txt("#sr") === pillOf(e), "화면 읽기 알림 '" + txt("#sr") + "'");
+  });
+  check("nav.pill-lab", async function () {
+    var e = labs()[0];
+    if (!e) return "건너뜀";
+    WB.go(e.n);
+    must(txt("#pill") === pillOf(e), "위치 표시 '" + txt("#pill") + "', 기대 '" + pillOf(e) + "'");
+  });
+  check("nav.pill-reduced", async function () {
+    must(matchMedia("(prefers-reduced-motion: reduce)").matches, "모션 줄이기가 켜져 있지 않음");
+    for (var n = 0; n < seq().length; n++) {
+      WB.go(n);
+      must(txt("#pill") === pillOf(seq()[n]), n + "번 장 위치 표시 '" + txt("#pill") + "'");
+    }
+    must($("#wipe").hidden, "모션 줄이기인데 가림막이 보임");
+  }, "reduced");
+  check("nav.next-label-lab", async function () {
+    var e = seq().filter(function (x, i) { var y = seq()[i + 1]; return x.t === "s" && y && y.t === "l"; })[0];
+    if (!e) return "건너뜀";
+    WB.go(e.n);
+    var want = "실습 " + seq()[e.n + 1].no + " 시작 ▶";
+    must(txt("#next") === want, "다음 버튼 '" + txt("#next") + "', 기대 '" + want + "'");
+  });
+  check("nav.next-label-last", async function () {
+    WB.go(last());
+    must(txt("#next") === "끝", "다음 버튼 '" + txt("#next") + "'");
+    must($("#next").disabled, "마지막 장에서 다음 버튼이 켜져 있음");
+  });
+  check("nav.labels", async function () { // 모든 장의 이전·다음 문구 (실습 연달아, 실습 없음 포함)
+    for (var n = 0; n < seq().length; n++) {
+      WB.go(n);
+      var w = labelsOf(n);
+      must(txt("#prev") === w.prev, n + "번 장 이전 '" + txt("#prev") + "', 기대 '" + w.prev + "'");
+      must(txt("#next") === w.next, n + "번 장 다음 '" + txt("#next") + "', 기대 '" + w.next + "'");
+      must($("#prev").disabled === (n === 0) && $("#next").disabled === (n === last()), n + "번 장 비활성 상태가 틀림");
+    }
+  });
+  check("nav.key-right", async function () {
+    if (last() < 1) return "건너뜀";
+    WB.go(0);
+    key(document.body, "ArrowRight");
+    must(WB.cur() === 1, "ArrowRight 뒤 cur()=" + WB.cur());
+    key(document.body, "ArrowLeft");
+    must(WB.cur() === 0, "ArrowLeft 뒤 cur()=" + WB.cur());
+    key(document.body, "End");
+    must(WB.cur() === last(), "End 뒤 cur()=" + WB.cur());
+    key(document.body, "Home");
+    must(WB.cur() === 0, "Home 뒤 cur()=" + WB.cur());
+  });
+  check("nav.key-in-input", async function () {
+    if (last() < 1) return "건너뜀";
+    WB.go(0);
+    key($("#q"), "ArrowRight");
+    must(WB.cur() === 0, "검색 칸의 ArrowRight 로 넘어감: cur()=" + WB.cur());
+    document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "ArrowRight", metaKey: true, bubbles: true }));
+    must(WB.cur() === 0, "Cmd+ArrowRight 로 넘어감");
+  });
+  check("nav.no-click-advance", async function () {
+    if (last() < 1) return "건너뜀";
+    WB.go(0);
+    var el = document.elementFromPoint(innerWidth / 2, innerHeight / 2) || document.body;
+    el.click();
+    $("#view").click();
+    must(WB.cur() === 0, "클릭으로 넘어감: cur()=" + WB.cur());
+  });
+  check("nav.ticks", async function () {
+    var tk = $$("#prog .tk[data-go]");
+    must(tk.length === seq().length, "눈금 " + tk.length + "개, 장 " + seq().length + "개");
+    var k = Math.min(2, last());
+    WB.go(k);
+    var on = tk.filter(function (t) { return t.classList.contains("on"); });
+    must(on.length === 1 && +on[0].dataset.go === k, ".on 눈금이 " + on.length + "개");
+    must(on[0].getAttribute("aria-current") === "true", "현재 눈금에 aria-current 없음");
+    must(tk.every(function (t) { return t.classList.contains("seen") === (+t.dataset.go < k); }), ".seen 이 틀림");
+    tk[last()].click();
+    must(WB.cur() === last(), "눈금 클릭으로 이동하지 않음");
+  });
+  check("nav.list-search", async function () {
+    var ls = labs();
+    if (!ls.length) return "건너뜀";
+    $("#bList").click();
+    must(visible($("#dl")), "목록 서랍이 열리지 않음");
+    must(document.activeElement === $("#q"), "검색 칸으로 초점이 가지 않음");
+    var q = $("#q");
+    q.value = "실습";
+    q.dispatchEvent(new Event("input", { bubbles: true }));
+    var shown = $$("#dl li[data-q]").filter(function (li) { return !li.hidden; });
+    var labN = ls.map(function (e) { return e.n; });
+    must(labN.every(function (n) { return shown.some(function (li) { return +li.querySelector("[data-go]").dataset.go === n; }); }), "실습 항목이 숨겨짐");
+    must(shown.every(function (li) { return labN.indexOf(+li.querySelector("[data-go]").dataset.go) >= 0 || li.textContent.indexOf("실습") >= 0; }), "실습이 아닌 항목이 보임");
+    shown[0].querySelector("[data-go]").click();
+    must(WB.cur() === labN[0], "항목 선택으로 이동하지 않음");
+    must($("#dl").hidden, "항목 선택 뒤 서랍이 닫히지 않음");
+    q.value = "";
+    q.dispatchEvent(new Event("input", { bubbles: true }));
+    $("#bHelp").click();
+    must(visible($("#dh")), "도움말 서랍이 열리지 않음");
+    key(document.body, "Escape");
+    must($("#dh").hidden && $("#scrim").hidden, "Escape 로 도움말이 닫히지 않음");
+    must(document.activeElement === $("#bHelp"), "닫은 뒤 초점이 도움말 버튼으로 돌아오지 않음");
+  });
+  check("nav.resume", async function () {
+    if (last() < 1) return "건너뜀";
+    var L = Math.min(3, last()); // check.py 의 SEED 와 같은 값
+    must(WB.cur() === 0, "이어서 하기 전에 cur()=" + WB.cur());
+    must(visible($("#toast")), "이어서 하기 알림이 없음");
+    var want = "지난번 보던 곳: " + placeOf(seq()[L]);
+    must($("#toast").textContent.indexOf(want) >= 0, "알림 '" + $("#toast").textContent + "', 기대 '" + want + "'");
+    var b = $("#toast button");
+    must(b && b.textContent.trim() === "이어서 하기", "이어서 하기 버튼이 없음");
+    b.click();
+    must(WB.cur() === L, "이어서 하기 뒤 cur()=" + WB.cur() + ", 기대 " + L);
+  }, "resume");
+  check("net.none", async function () {
+    var ext = performance.getEntriesByType("resource").filter(function (e) { return /^http/.test(e.name); });
+    must(ext.length === 0, "외부 요청: " + ext.map(function (e) { return e.name; }).join(", "));
+  });
+  check("store.blocked", async function () {
+    var key0 = "wb:" + WB.meta.id + ":last", before = localStorage.getItem(key0);
+    WB.store.set("probe", { a: 1 });
+    var v = WB.store.get("probe", null);
+    must(v && v.a === 1, "메모리 대체 저장이 안 됨");
+    if (last() >= 1) {
+      WB.go(1);
+      must(WB.cur() === 1, "go(1) 실패");
+      $("#prev").click();
+      $("#next").click();
+      must(WB.cur() === 1, "버튼 클릭 뒤 cur()=" + WB.cur());
+    }
+    must(localStorage.getItem(key0) === before && localStorage.getItem("wb:" + WB.meta.id + ":probe") === null, "저장이 막혔는데 localStorage 에 썼음");
+    must(errors.length === 0, "오류: " + errors.join(" / "));
+  }, "nostore");
+  check("js.errors", async function () {
+    must(errors.length === 0, "오류: " + errors.join(" / "));
+  });
+
+  /* ---- 실행기 ---- */
+  function snapshot() {
+    var pre = "wb:" + WB.meta.id + ":", s = {};
+    try { for (var i = 0; i < localStorage.length; i++) { var k = localStorage.key(i); if (k.indexOf(pre) === 0) s[k] = localStorage.getItem(k); } } catch (e) {}
+    return { n: WB.cur(), store: s, pre: pre };
+  }
+  async function restore(s) {
+    if (!$("#dl").hidden || !$("#dh").hidden) key(document.body, "Escape");
+    if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
+    WB.go(s.n);
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) { var k = localStorage.key(i); if (k.indexOf(s.pre) === 0 && !(k in s.store)) localStorage.removeItem(k); }
+      Object.keys(s.store).forEach(function (k) { localStorage.setItem(k, s.store[k]); });
+    } catch (e) {}
+    await frame();
+  }
+  async function run() {
+    if (document.readyState !== "complete") await new Promise(function (r) { addEventListener("load", r); });
+    await frame(); await frame();
+    if (!window.WB) T.push({ name: "engine.load", ok: false, detail: "window.WB 가 없음" });
+    for (var i = 0; window.WB && i < Q.length; i++) {
+      var q = Q[i];
+      if (q.pass !== PASS) continue;
+      var s = snapshot(), r = { name: q.name, ok: true, detail: "" };
+      try {
+        var v = await Promise.race([Promise.resolve().then(q.fn), sleep(5000).then(function () { throw new Error("5초 시간 초과"); })]);
+        if (typeof v === "string") r.detail = v;
+      } catch (e) { r.ok = false; r.detail = String(e && e.message || e); }
+      T.push(r);
+      try { await restore(s); } catch (e) {}
+    }
+    var out = document.createElement("script");
+    out.type = "application/json";
+    out.id = "wb-check";
+    out.textContent = JSON.stringify({ WBCHECK: true, pass: PASS, width: innerWidth, results: T });
+    document.body.appendChild(out);
+  }
+  run();
+})();
