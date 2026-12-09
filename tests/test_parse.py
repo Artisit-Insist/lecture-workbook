@@ -118,6 +118,23 @@ class ParseTest(unittest.TestCase):
         self.assertEqual([s["title"] for s in lab["steps"]], ["", "단계"])
         self.assertEqual(lab["min"], 5)
 
+    def test_unclosed_fence_keeps_later_pages(self):
+        md = "<!-- workbook\nid: a\n-->\n\n## 하나\n\n---\n\n## 둘\n\n```\n닫지 않음\n\n---\n\n## 셋\n\n---\n\n## 넷\n"
+        r = parse(md)
+        self.assertEqual([p["title"] for p in r["pages"]], ["하나", "둘", "셋", "넷"])
+        self.assertEqual([(w["page"], "닫히지" in w["msg"]) for w in r["warnings"]], [(2, True)])
+        self.assertEqual(r["pages"][1]["blocks"][0], {"k": "code", "text": "닫지 않음\n"})
+
+    def test_unbalanced_fence_in_note_keeps_later_pages(self):
+        md = "<!-- workbook\nid: a\n-->\n\n## 하나\n\n??? \n비밀메모\n```\n\n---\n\n## 둘\n"
+        r = parse(md)
+        self.assertEqual([p["title"] for p in r["pages"]], ["하나", "둘"])
+        self.assertNotIn("비밀메모", json.dumps(r, ensure_ascii=False))
+
+    def test_closed_fence_with_separator_is_one_page(self):
+        self.assertEqual(len(n["pages"]), 1)  # nasty.md: 닫힌 펜스 안의 ---
+        self.assertEqual(n["warnings"], [])
+
     def test_empty_input(self):
         r = parse("")
         self.assertEqual(r["pages"], [])

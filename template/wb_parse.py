@@ -24,13 +24,22 @@ def fence_close(line, ch, n):
 
 
 def split_pages(lines):
-    """펜스 밖의 단독 `---` 줄로 장을 나눈다."""
+    """펜스 밖의 단독 `---` 줄로 장을 나눈다.
+
+    펜스 안의 `---`는 구분이 아니다. 단, 뒤에 닫는 줄이 없는 펜스는 다음 `---`에서 끝난 것으로 본다.
+    shortcut: 닫는 줄이 뒤쪽 장에 있으면 그것을 닫는 줄로 본다. 틀리면 그 장은 경고와 함께 합쳐질 수 있다.
+    """
     pages, cur, fence = [], [], None
-    for ln in lines:
+    for idx, ln in enumerate(lines):
         if fence:
-            cur.append(ln)
             if fence_close(ln, *fence):
                 fence = None
+            elif re.match(r"^---+\s*$", ln) and not any(fence_close(x, *fence) for x in lines[idx + 1:]):
+                fence = None  # 닫히지 않은 펜스: 여기서 장이 끝난다
+                pages.append(cur)
+                cur = []
+                continue
+            cur.append(ln)
             continue
         m = FENCE_OPEN.match(ln)
         if m:
@@ -42,6 +51,19 @@ def split_pages(lines):
         cur.append(ln)
     pages.append(cur)
     return pages
+
+
+def has_unclosed_fence(lines):
+    fence = None
+    for ln in lines:
+        if fence:
+            if fence_close(ln, *fence):
+                fence = None
+        else:
+            m = FENCE_OPEN.match(ln)
+            if m:
+                fence = (m.group(1)[0], len(m.group(1)))
+    return fence is not None
 
 
 def cut_notes(lines):
@@ -301,6 +323,8 @@ def parse(md):
         if not any(x.strip() for x in lines):
             continue
         warn = Warn(warnings, len(pages) + 1)
+        if has_unclosed_fence(lines):
+            warn("닫히지 않은 코드펜스가 있습니다. 다음 장 구분(---)에서 끝난 것으로 봅니다.")
         kind, minutes = "body", None
         m = LAB_MARK.match(lines[0].strip())
         if m:
