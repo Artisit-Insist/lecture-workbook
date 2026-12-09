@@ -118,12 +118,56 @@ class ParseTest(unittest.TestCase):
         self.assertEqual([s["title"] for s in lab["steps"]], ["", "단계"])
         self.assertEqual(lab["min"], 5)
 
+    HEAD = "<!-- workbook\nid: a\n-->\n\n"
+
+    def titles(self, r):
+        return [p["title"] for p in r["pages"]]
+
+    def unclosed(self, r):
+        return [w["page"] for w in r["warnings"] if "닫히지" in w["msg"]]
+
     def test_unclosed_fence_keeps_later_pages(self):
-        md = "<!-- workbook\nid: a\n-->\n\n## 하나\n\n---\n\n## 둘\n\n```\n닫지 않음\n\n---\n\n## 셋\n\n---\n\n## 넷\n"
+        md = self.HEAD + "## 하나\n\n---\n\n## 둘\n\n```\n닫지 않음\n\n---\n\n## 셋\n\n---\n\n## 넷\n"
         r = parse(md)
-        self.assertEqual([p["title"] for p in r["pages"]], ["하나", "둘", "셋", "넷"])
-        self.assertEqual([(w["page"], "닫히지" in w["msg"]) for w in r["warnings"]], [(2, True)])
+        self.assertEqual(self.titles(r), ["하나", "둘", "셋", "넷"])
+        self.assertEqual(self.unclosed(r), [2])
         self.assertEqual(r["pages"][1]["blocks"][0], {"k": "code", "text": "닫지 않음\n"})
+
+    def test_probe_g_unclosed_then_normal_fence(self):
+        md = self.HEAD + "## 하나\n\n```\nx\n\n---\n\n## 둘\n\n```py\ncode\n```\n\n---\n\n## 셋\n\n---\n\n## 넷\n"
+        r = parse(md)
+        self.assertEqual(self.titles(r), ["하나", "둘", "셋", "넷"])
+        self.assertEqual(self.unclosed(r), [1])
+        self.assertEqual(r["pages"][1]["blocks"], [{"k": "code", "text": "code"}])
+
+    def test_probe_e_two_unclosed_fences(self):
+        md = self.HEAD + "## 하나\n\n```\nx\n\n---\n\n## 둘\n\n```\ny\n\n---\n\n## 셋\n"
+        r = parse(md)
+        self.assertEqual(self.titles(r), ["하나", "둘", "셋"])
+        self.assertEqual(self.unclosed(r), [1, 2])
+
+    def test_three_char_fence_with_separator_is_split_and_warned(self):
+        md = self.HEAD + "## 하나\n\n```\n위\n\n---\n\n아래\n```\n"
+        r = parse(md)
+        self.assertEqual(self.unclosed(r), [1, 2])  # 둘째 장의 남은 닫는 ```가 새 펜스로 읽혀 한 번 더 경고
+        self.assertTrue(any("````" in w["msg"] for w in r["warnings"]))
+
+    def test_dash_line_inside_three_char_fence_not_surrounded_stays_text(self):
+        r = parse(self.HEAD + "## 하나\n\n```\n위\n---\n아래\n```\n")
+        self.assertEqual(len(r["pages"]), 1)
+        self.assertEqual(r["pages"][0]["blocks"][0]["text"], "위\n---\n아래")
+        self.assertEqual(r["warnings"], [])
+
+    def test_four_char_fence_may_contain_separator(self):
+        r = parse(self.HEAD + "## 하나\n\n````\n위\n\n---\n\n아래\n````\n")
+        self.assertEqual(len(r["pages"]), 1)
+        self.assertEqual(r["pages"][0]["blocks"][0]["text"], "위\n\n---\n\n아래")
+        self.assertEqual(r["warnings"], [])
+
+    def test_four_char_fence_never_closed_warns(self):
+        r = parse(self.HEAD + "## 하나\n\n````\n위\n\n---\n\n아래\n")
+        self.assertEqual(self.unclosed(r), [1])
+        self.assertEqual(len(r["pages"]), 1)
 
     def test_unbalanced_fence_in_note_keeps_later_pages(self):
         md = "<!-- workbook\nid: a\n-->\n\n## 하나\n\n??? \n비밀메모\n```\n\n---\n\n## 둘\n"
