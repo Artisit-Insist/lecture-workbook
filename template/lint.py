@@ -12,7 +12,7 @@ from wb_parse import parse, parse_meta, split_pages, cut_notes, LAB_MARK, KIND_M
 
 NUM_UNIT = re.compile(r"\d[\d,.]*\s*(%|명|원|배|건|억|만)")
 ERR, WARN = "오류", "경고"
-LAB_MD = re.compile(r"^(\^\s|>\s?|\s*[-*]\s|\s*\d+\.\s|\s*\|)")  # 실습 장에서는 해석하지 않아 글자 그대로 보이는 문법
+LAB_MD = re.compile(r"^(\^\s|>\s?|\s*[-*+]\s|\s*\d+\.\s|\s*\||#{3,}\s|@(src|lab)\b|:::|\+\+\+\s*$)")  # 실습 장에서는 해석하지 않아 글자 그대로 보이는 문법
 LAB_OK = "실습 장에는 #, ##, 목표:, 결과물:, 문단, ```copy·```type 블록, - [ ] 확인, 이미지, @file 만 씁니다"
 INK = "0B0B0F"  # 강조색 위에 올라가는 글자색(styles.css 의 --ink)
 
@@ -118,8 +118,10 @@ def lint(folder, md=None):
                     "소문자 lab, 콜론 없이, 분은 정수로 씁니다(그 밖에 <!-- title -->, <!-- section -->)." % line)
 
     accent = deck["meta"].get("accent", "")
-    if accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
-        add(WARN, 0, "accent '%s' 는 #RRGGBB 꼴이 아니라 쓰이지 않을 수 있습니다(예: accent: #F5C542, 뒤에 설명을 붙이지 않습니다)." % accent)
+    if accent and not re.fullmatch(r"#[0-9a-fA-F]{3,8}", accent):
+        add(WARN, 0, "accent '%s' 는 색값이 아니라 쓰이지 않습니다. #RRGGBB 꼴로 쓰고 뒤에 설명을 붙이지 않습니다(예: accent: #F5C542)." % accent)
+    elif accent and not re.fullmatch(r"#[0-9a-fA-F]{6}", accent):
+        add(WARN, 0, "accent %s 는 대비를 검사하지 못합니다. #RRGGBB 여섯 자리로 쓰세요." % accent)
     elif accent and contrast(accent[1:], INK) < 4.5:
         add(WARN, 0, "accent %s 가 너무 어두워 그 위의 검은 글자(버튼·단계 번호)가 잘 안 보입니다(대비 %.1f, 4.5 이상 필요). "
                      "밝은 색을 쓰세요." % (accent, contrast(accent[1:], INK)))

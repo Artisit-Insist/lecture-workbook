@@ -25,7 +25,7 @@ class SkillMdTest(unittest.TestCase):
         meta = front_matter(SKILL)
         self.assertRegex(meta.get("name", ""), r"^[a-z0-9]+(-[a-z0-9]+)*$")
         self.assertLessEqual(len(meta["name"]), 64)
-        self.assertEqual(meta["name"], ROOT.name)
+        self.assertEqual(meta["name"], "lecture-workbook")  # 내려받은 폴더 이름(…-main)과는 다를 수 있다
         self.assertTrue(meta.get("description"))
         self.assertLessEqual(len(meta["description"]), 1024)
         self.assertIn("실습 통합본", meta["description"])  # 부르는 말이 남아 있다
