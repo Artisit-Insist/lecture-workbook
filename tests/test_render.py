@@ -36,10 +36,27 @@ class RenderTest(unittest.TestCase):
         self.assertEqual([e["part"] for e in r["seq"]], [0, 1, 1, 1, 1])
         self.assertEqual(r["parts"], [{"label": "시작", "long": ""}, {"label": "파트 1", "long": "줄이는 기본기"}])
 
-    def test_no_part0_when_section_first(self):
+    def test_section_first_deck(self):
         x = render(parse("<!-- section -->\n# 가\n\n---\n\n## 나\n"))
-        self.assertEqual([e["part"] for e in x["seq"]], [1, 1])
+        self.assertEqual([e["part"] for e in x["seq"]], [0, 0])
         self.assertEqual(x["parts"], [{"label": "파트 1", "long": "가"}])
+        self.assertIn('class="s-num">01<', x["slides_html"])
+
+    def test_no_section_one_part(self):
+        x = render(parse(NOLAB))
+        self.assertEqual(x["parts"], [{"label": "시작", "long": ""}])
+        self.assertEqual([e["part"] for e in x["seq"]], [0, 0, 0])
+
+    def test_second_section_label_and_num(self):
+        x = render(parse("## 앞\n\n---\n\n<!-- section -->\n# 가\n\n---\n\n<!-- section -->\n# 나\n"))
+        self.assertEqual([e["part"] for e in x["seq"]], [0, 1, 2])
+        self.assertEqual([q["label"] for q in x["parts"]], ["시작", "파트 1", "파트 2"])
+        self.assertIn('class="s-num">02<', x["slides_html"])
+
+    def test_part_is_valid_index_for_all_fixtures(self):
+        for name in ("basic.md", "nasty.md", "nolab.md", "twolabs.md"):
+            x = render(parse(read(name)))
+            self.assertTrue(all(0 <= e["part"] < len(x["parts"]) for e in x["seq"]), name)
 
     def test_lab_strip_filled(self):
         self.assertRegex(r["slides_html"], r'(?s)class="c-strip".*실습 01.*12분')

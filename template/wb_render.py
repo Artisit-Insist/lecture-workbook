@@ -99,22 +99,29 @@ def next_lab(pages, i):
 
 
 def build_seq(pages):
-    """순서표와 파트 목록. 파트 0은 첫 구분 장 앞에 장이 있을 때만 만든다."""
-    seq, parts, part, pg, labs = [], [], 0, 0, 0
-    for p in pages:
+    """순서표와 파트 목록. seq[i]["part"]는 항상 parts의 유효한 인덱스다.
+
+    구분 장보다 앞에 장이 있으면 parts[0]은 "시작"이고, 없으면 parts[0]이 첫 구분 장이다.
+    라벨의 번호는 인덱스가 아니라 지금까지 나온 구분 장의 개수(1부터)다.
+    """
+    seq, parts, secs, pg, labs, nsec = [], [], {}, 0, 0, 0
+    for i, p in enumerate(pages):
+        is_sec = p["t"] == "s" and p["kind"] == "section"
+        if is_sec:
+            nsec += 1
+            secs[i] = nsec
+            parts.append({"label": "파트 %d" % nsec, "long": p["title"]})
+        elif not parts:
+            parts.append({"label": "시작", "long": ""})
+        part = len(parts) - 1
         if p["t"] == "s":
-            if p["kind"] == "section":
-                part += 1
-                parts.append({"label": "파트 %d" % part, "long": p["title"]})
-            elif not parts and part == 0:
-                parts.append({"label": "시작", "long": ""})
             pg += 1
             seq.append({"t": "s", "n": len(seq), "pg": pg, "part": part, "id": "s%d" % pg, "no": "", "title": p["title"], "min": 0})
         else:
             labs += 1
             no = "%02d" % labs
             seq.append({"t": "l", "n": len(seq), "pg": pg, "part": part, "id": "p" + no, "no": no, "title": p["title"], "min": p["min"] or 0})
-    return seq, parts
+    return seq, parts, secs
 
 
 def strip(lab, no):
@@ -124,13 +131,13 @@ def strip(lab, no):
             % (no, inline(lab["title"]), mn, goal))
 
 
-def slide_html(p, e, deck_title, strip_html, ctx):
+def slide_html(p, e, deck_title, strip_html, ctx, secno=0):
     dk = " dk" if p["kind"] in ("title", "section") else ""
     hd = ""
     if p["kicker"] or p["title"] or p["kind"] == "section":
         hd = '<div class="s-hd">'
         if p["kind"] == "section":
-            hd += '<div class="s-num">%02d</div>' % e["part"]
+            hd += '<div class="s-num">%02d</div>' % secno
         if p["kicker"]:
             hd += '<div class="s-kick">' + inline(p["kicker"]) + "</div>"
         if p["title"]:
@@ -203,7 +210,7 @@ def lab_html(p, e, ctx):
 
 def render(deck):
     pages, ctx = deck["pages"], Ctx()
-    seq, parts = build_seq(pages)
+    seq, parts, secs = build_seq(pages)
     title = deck["meta"]["title"]
     slides, labs = [], []
     for i, (p, e) in enumerate(zip(pages, seq)):
@@ -212,7 +219,7 @@ def render(deck):
             nl_no = ""
             if nl is not None:
                 nl_no = next(x["no"] for x in seq[i + 1:] if x["t"] == "l")
-            slides.append(slide_html(p, e, title, strip(nl, nl_no) if nl is not None else "", ctx))
+            slides.append(slide_html(p, e, title, strip(nl, nl_no) if nl is not None else "", ctx, secs.get(i, 0)))
         else:
             labs.append(lab_html(p, e, ctx))
     return {"seq": seq, "parts": parts, "slides_html": "\n".join(slides), "labs_html": "\n".join(labs),
