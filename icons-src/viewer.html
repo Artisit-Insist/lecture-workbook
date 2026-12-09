@@ -1,0 +1,318 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Lottie 뷰어</title>
+<!-- Double-click to open, then drop a .lottie or .json file onto the page (or click to pick one).
+     Served over http (node serve.mjs), ?f=<file> opens a file next to this page straight away.
+     Nothing is uploaded: the file is read, played and converted to MP4/GIF inside the browser.
+     Only the player and the two encoders come from the internet (jsDelivr). -->
+<style>
+  :root { color-scheme: light dark; --line: #8884; }
+  body { margin: 0; font: 14px/1.5 system-ui, sans-serif; display: grid; grid-template-rows: auto 1fr auto; min-height: 100vh; }
+  header, footer { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 10px 16px; border-bottom: 1px solid var(--line); }
+  footer { border-top: 1px solid var(--line); border-bottom: 0; }
+  header strong { margin-right: auto; }
+  main { display: grid; place-items: center; padding: 16px; }
+  #stage { position: relative; width: min(100%, 720px); }
+  #stage.white { background: #fff; } #stage.black { background: #000; }
+  #stage.checker { background: repeating-conic-gradient(#ccc 0 25%, #fff 0 50%) 0 0 / 20px 20px; }
+  canvas { display: block; width: 100%; aspect-ratio: 1; }
+  #drop { border: 2px dashed var(--line); border-radius: 12px; padding: 64px 24px; text-align: center; cursor: pointer; width: min(100%, 720px); box-sizing: border-box; }
+  body.dragging #drop, body.dragging #stage { outline: 3px solid #2563eb; outline-offset: 4px; }
+  [hidden] { display: none !important; }
+  #scrub { flex: 1; min-width: 160px; }
+  button, select { font: inherit; padding: 4px 10px; }
+  .muted { opacity: .7; }
+  #state { font-weight: 600; }
+  #error, #exportError { color: #dc2626; }
+  #export, #inputs { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; width: 100%; }
+  #inputs input[type=range] { width: 160px; }
+</style>
+<header>
+  <strong id="title">Lottie 뷰어</strong>
+  <span id="info" class="muted"></span>
+  <label>배경 <select id="bg"><option value="checker">투명 격자</option><option value="white">흰색</option><option value="black">검정</option></select></label>
+  <button id="open" type="button">파일 열기</button>
+</header>
+<main>
+  <div id="drop" role="button" tabindex="0">
+    <p><strong>.lottie 또는 .json 파일을 여기에 끌어다 놓으세요</strong></p>
+    <p class="muted">눌러서 고를 수도 있습니다. 파일은 이 컴퓨터 밖으로 나가지 않습니다.</p>
+    <p id="error" role="alert"></p>
+  </div>
+  <div id="stage" class="checker" hidden><canvas id="canvas"></canvas></div>
+</main>
+<footer id="controls" hidden>
+  <button id="toggle" type="button">멈춤</button>
+  <input id="scrub" type="range" min="0" value="0" step="1" aria-label="프레임">
+  <span id="frame" class="muted">0 / 0</span>
+  <label id="segWrap" hidden>구간 <select id="seg"></select></label>
+  <span id="smWrap" hidden>상태 머신 켜짐 · 상태: <span id="state">-</span> <span class="muted">(캔버스에 올리고 눌러 보세요)</span></span>
+  <label id="animWrap" hidden>애니메이션 <select id="anim"></select></label>
+  <label id="themeWrap" hidden>테마 <select id="theme"></select></label>
+  <div id="inputs" hidden></div>
+  <div id="export">
+    <strong>저장</strong>
+    <label>긴 변 <select id="size"><option value="1080">1080px</option><option value="720" selected>720px</option><option value="480">480px</option><option value="320">320px</option><option value="0">원본 크기</option></select></label>
+    <label>범위 <select id="range"><option value="">전체 타임라인</option></select></label>
+    <button id="saveMp4" type="button">MP4로 저장</button>
+    <button id="saveGif" type="button">GIF로 저장</button>
+    <span id="progress" class="muted" aria-live="polite"></span>
+    <span id="exportError" role="alert"></span>
+    <span class="muted" id="bgNote"></span>
+  </div>
+</footer>
+<input id="file" type="file" accept=".lottie,.json,application/json,application/zip" hidden>
+<script type="module">
+  import { DotLottie } from 'https://cdn.jsdelivr.net/npm/@lottiefiles/dotlottie-web@0.83.2/+esm';
+  // the encoders load only when you save, so viewing works even if they are unreachable
+  const loadMuxer = () => import('https://cdn.jsdelivr.net/npm/mp4-muxer@5.2.2/+esm');
+  const loadGif = () => import('https://cdn.jsdelivr.net/npm/gifenc@1.0.3/+esm');
+  const $ = id => document.getElementById(id);
+  const canvas = $('canvas'), scrub = $('scrub');
+  let player, current; // current = { data, name } of the open file, reused for export
+
+  async function show(file) {
+    $('error').textContent = '';
+    const isLottie = /\.lottie$/i.test(file.name);
+    if (!isLottie && !/\.json$/i.test(file.name)) return fail(`${file.name}: .lottie 또는 .json 파일만 열 수 있습니다.`);
+    const data = isLottie ? await file.arrayBuffer() : await file.text();
+    player?.destroy();
+    current = { data, name: file.name.replace(/\.(lottie|json)$/i, '') };
+    // A viewer exists to look at the file, so it plays even when the device asks for reduced motion.
+    player = new DotLottie({ canvas, data, autoplay: true, loop: true, renderConfig: { autoResize: true } });
+    player.addEventListener('loadError', () => fail(`${file.name}: 열지 못했습니다. Lottie 파일이 맞는지 확인하세요.`));
+    player.addEventListener('load', () => loaded(file));
+    // 'frame' fires while playing; 'render' also fires when a state machine or a slot moves the picture
+    player.addEventListener('frame', showFrame); player.addEventListener('render', showFrame);
+    player.addEventListener('stateMachineStateEntered', e => { $('state').textContent = e.state; });
+  }
+
+  // Reads the frame from the player: a state machine that jumps the timeline (SetProgress) fires no 'frame' event.
+  let framePoll;
+  function showFrame() { if (!scrubbing) { const f = Math.min(Math.round(player.currentFrame), player.totalFrames - 1); scrub.value = f; $('frame').textContent = `${f} / ${player.totalFrames - 1}`; } }
+
+  function loaded(file) {
+    const { width, height } = player.animationSize();
+    canvas.style.aspectRatio = `${width}/${height}`;
+    $('drop').hidden = true; $('stage').hidden = false; $('controls').hidden = false;
+    // size the drawing buffer once the new aspect ratio is laid out, or the frame renders blurry
+    requestAnimationFrame(() => { canvas.width = canvas.clientWidth * devicePixelRatio; canvas.height = canvas.clientHeight * devicePixelRatio; player.resize(); });
+    scrub.max = player.totalFrames - 1;
+    const kb = (file.size / 1024).toFixed(1);
+    $('title').textContent = file.name;
+    $('info').textContent = `${width}×${height} · ${Math.round(player.totalFrames / player.duration)}fps · ${player.totalFrames}프레임 (${player.duration.toFixed(1)}초) · ${kb}KB`;
+    document.title = `${file.name} · Lottie 뷰어`;
+
+    const markers = player.markers?.() ?? [];
+    $('segWrap').hidden = !markers.length;
+    $('seg').replaceChildren(new Option('전체', ''), ...markers.map(m => new Option(`${m.name} (${m.start}–${m.end})`, m.name)));
+    $('range').replaceChildren(new Option('전체 타임라인', ''), ...markers.map(m => new Option(`구간 ${m.name}`, m.name)));
+    current.markers = markers; showBgNote();
+
+    // what only a .lottie carries: several animations, themes, and inputs the page can set
+    if (!current.ready) { // 'load' fires again after switching animation; build the pickers once per file
+      current.ready = true;
+      const anims = player.manifest?.animations ?? [], themes = player.manifest?.themes ?? [];
+      $('animWrap').hidden = anims.length < 2;
+      $('anim').replaceChildren(...anims.map(a => new Option(a.id, a.id)));
+      $('themeWrap').hidden = !themes.length;
+      $('theme').replaceChildren(new Option('기본', ''), ...themes.map(t => new Option(t.id, t.id)));
+    }
+    if ($('theme').value) player.setTheme($('theme').value);
+
+    const machine = player.manifest?.stateMachines?.[0]?.id;
+    $('smWrap').hidden = true; $('state').textContent = '-'; $('inputs').hidden = true;
+    if (machine && player.stateMachineLoad(machine) && player.stateMachineStart()) {
+      $('smWrap').hidden = false;
+      $('segWrap').hidden = true; // the state machine decides which segment plays
+      showInputs();
+      // under a state machine the player fires neither 'frame' nor 'render' reliably, so read the frame on a timer
+      clearInterval(framePoll); framePoll = setInterval(showFrame, 100);
+    }
+    if (!machine && !player.isPlaying) player.play(); // switching animation leaves the player stopped on frame 0
+    setPlaying(player.isPlaying);
+  }
+
+  // One control per state machine input, so data-driven files can be tried by hand:
+  // a number becomes a 0-100 slider, a boolean a checkbox, an event a button, a string a text box.
+  function showInputs() {
+    const flat = player.stateMachineGetInputs?.() ?? [], box = $('inputs'); // [name, type, name, type, …]
+    box.replaceChildren();
+    for (let i = 0; i < flat.length; i += 2) {
+      const name = flat[i], type = flat[i + 1];
+      if (name.startsWith('@') || name.endsWith('_shown')) continue; // built-in and bookkeeping inputs
+      const label = document.createElement('label'); label.append(name + ' ');
+      if (type === 'Numeric') {
+        const range = Object.assign(document.createElement('input'), { type: 'range', min: 0, max: 100, step: 1, value: player.stateMachineGetNumericInput(name) ?? 0 });
+        const out = document.createElement('output'); out.textContent = ' ' + range.value;
+        range.addEventListener('input', () => { player.stateMachineSetNumericInput(name, +range.value); out.textContent = ' ' + range.value; setTimeout(showFrame, 80); });
+        label.append(range, out);
+      } else if (type === 'Boolean') {
+        const box2 = Object.assign(document.createElement('input'), { type: 'checkbox', checked: !!player.stateMachineGetBooleanInput(name) });
+        box2.addEventListener('change', () => player.stateMachineSetBooleanInput(name, box2.checked));
+        label.append(box2);
+      } else if (type === 'String') {
+        const text = Object.assign(document.createElement('input'), { type: 'text', size: 10, value: player.stateMachineGetStringInput(name) ?? '' });
+        text.addEventListener('change', () => player.stateMachineSetStringInput(name, text.value));
+        label.append(text);
+      } else {
+        const fire = Object.assign(document.createElement('button'), { type: 'button', textContent: '보내기' });
+        fire.addEventListener('click', () => player.stateMachineFireEvent(name));
+        label.append(fire);
+      }
+      box.append(label);
+    }
+    if (box.children.length) { box.prepend(Object.assign(document.createElement('strong'), { textContent: '입력값' })); box.hidden = false; }
+  }
+
+  function fail(message) { player?.destroy(); player = current = undefined; $('title').textContent = 'Lottie 뷰어'; $('info').textContent = ''; document.title = 'Lottie 뷰어'; $('error').textContent = message; $('drop').hidden = false; $('stage').hidden = true; $('controls').hidden = true; }
+  function setPlaying(on) { $('toggle').textContent = on ? '멈춤' : '재생'; }
+
+  $('toggle').addEventListener('click', () => { if (player.isPlaying) player.pause(); else player.play(); setPlaying(player.isPlaying); });
+  let scrubbing = false;
+  scrub.addEventListener('input', () => { scrubbing = true; player.pause(); player.setFrame(+scrub.value); $('frame').textContent = `${scrub.value} / ${player.totalFrames - 1}`; setPlaying(false); });
+  scrub.addEventListener('change', () => { scrubbing = false; });
+  $('seg').addEventListener('change', e => { player.setMarker(e.target.value); player.setFrame(0); player.play(); setPlaying(true); });
+  $('bg').addEventListener('change', e => { $('stage').className = e.target.value; showBgNote(); });
+  $('theme').addEventListener('change', e => { if (e.target.value) player.setTheme(e.target.value); else player.resetTheme(); });
+  $('anim').addEventListener('change', e => player.loadAnimation(e.target.value)); // fires 'load' again, which refreshes the rest
+
+  // ---------- export ----------
+  // MP4 has no transparency, so it gets the chosen background (white for the checker).
+  // GIF keeps transparency with the checker, but only on/off per pixel, so soft edges turn jagged.
+  function showBgNote() {
+    const bg = $('bg').value;
+    $('bgNote').textContent = bg === 'checker' ? 'MP4는 흰 배경, GIF는 투명 배경으로 저장됩니다.' : `MP4·GIF 모두 ${bg === 'white' ? '흰' : '검정'} 배경으로 저장됩니다.`;
+  }
+  const busy = on => { $('saveMp4').disabled = $('saveGif').disabled = on; };
+
+  // A second, hidden player draws each frame at the export size, so the one on screen is left alone.
+  async function hiddenPlayer(width, height) {
+    const canvas = Object.assign(document.createElement('canvas'), { width, height });
+    const anim = new DotLottie({ canvas, data: current.data, autoplay: false, loop: false,
+      renderConfig: { autoResize: false, freezeOnOffscreen: false, devicePixelRatio: 1 } });
+    await new Promise((ok, bad) => { anim.addEventListener('load', ok); anim.addEventListener('loadError', bad); });
+    return anim;
+  }
+  async function frames(fps, onFrame) {
+    const { width, height } = player.animationSize(), long = +$('size').value || Math.max(width, height);
+    const k = long / Math.max(width, height);
+    const w = Math.round(width * k / 2) * 2, h = Math.round(height * k / 2) * 2; // H.264 needs even sizes
+    // the canvas must have its final size before the player loads; resizing afterwards distorts wide animations
+    const anim = await hiddenPlayer(w, h);
+    // export what is on screen: the chosen animation and theme
+    if (!$('animWrap').hidden && $('anim').value !== anim.activeAnimationId) { const again = new Promise(ok => anim.addEventListener('load', ok, { once: true })); anim.loadAnimation($('anim').value); await again; }
+    if ($('theme').value) anim.setTheme($('theme').value);
+    const marker = current.markers.find(m => m.name === $('range').value);
+    const first = marker ? marker.start : 0, last = marker ? marker.end : anim.totalFrames; // last is exclusive
+    const sourceFps = anim.totalFrames / anim.duration, count = Math.max(1, Math.round((last - first) / sourceFps * fps));
+    const out = Object.assign(document.createElement('canvas'), { width: w, height: h }), ctx = out.getContext('2d', { willReadFrequently: true });
+    for (let i = 0; i < count; i++) {
+      anim.setFrame(Math.min(first + i * sourceFps / fps, last - 1));
+      await new Promise(requestAnimationFrame); // let the player finish drawing the frame
+      ctx.clearRect(0, 0, w, h);
+      const bg = $('bg').value;
+      if (bg !== 'checker' || onFrame.opaque) { ctx.fillStyle = bg === 'black' ? '#000' : '#fff'; ctx.fillRect(0, 0, w, h); }
+      ctx.drawImage(anim.canvas, 0, 0);
+      await onFrame(out, ctx, i, count);
+      $('progress').textContent = `프레임 ${i + 1} / ${count}`;
+    }
+    anim.destroy();
+    return { w, h, count };
+  }
+
+  async function saveMp4() {
+    // WebCodecs only exists in a secure context: file:// and http://localhost qualify, a data: preview does not
+    if (!isSecureContext) throw new Error('이 창에서는 MP4를 만들 수 없습니다. Finder에서 viewer.html을 더블클릭해 Chrome으로 열어 주세요.');
+    if (!('VideoEncoder' in window)) throw new Error('이 브라우저는 MP4 저장을 지원하지 않습니다. 최신 Chrome에서 열어 주세요.');
+    const { Muxer, ArrayBufferTarget } = await loadMuxer();
+    const fps = Math.round(player.totalFrames / player.duration);
+    let muxer, encoder, failure;
+    const onFrame = async (canvas, ctx, i) => {
+      if (!encoder) {
+        const config = { codec: 'avc1.640028', width: canvas.width, height: canvas.height, bitrate: 6e6, framerate: fps };
+        if (!(await VideoEncoder.isConfigSupported(config)).supported) throw new Error(`${canvas.width}×${canvas.height} MP4를 만들 수 없습니다. 크기를 줄여 보세요.`);
+        muxer = new Muxer({ target: new ArrayBufferTarget(), video: { codec: 'avc', width: canvas.width, height: canvas.height }, fastStart: 'in-memory' });
+        encoder = new VideoEncoder({ output: (chunk, meta) => muxer.addVideoChunk(chunk, meta), error: e => { failure = e; } });
+        encoder.configure(config);
+      }
+      const frame = new VideoFrame(canvas, { timestamp: Math.round(i * 1e6 / fps), duration: Math.round(1e6 / fps) });
+      encoder.encode(frame, { keyFrame: i % (fps * 2) === 0 });
+      frame.close();
+      if (failure) throw failure;
+    };
+    onFrame.opaque = true;
+    await frames(fps, onFrame);
+    await encoder.flush();
+    if (failure) throw failure;
+    muxer.finalize();
+    return new Blob([muxer.target.buffer], { type: 'video/mp4' });
+  }
+
+  // Ordered dithering: nudges each pixel by a fixed 4x4 pattern before it is matched to the 256-colour palette,
+  // so smooth shading turns into a fine texture instead of visible bands.
+  const BAYER = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5].map(v => (v / 16 - 0.47) * 6);
+  function dither(rgba, width) {
+    const out = new Uint8ClampedArray(rgba);
+    for (let p = 0; p < out.length / 4; p++) {
+      const n = BAYER[(p % width & 3) + ((Math.floor(p / width) & 3) << 2)];
+      out[p * 4] += n; out[p * 4 + 1] += n; out[p * 4 + 2] += n;
+    }
+    return out;
+  }
+
+  async function saveGif() {
+    const { GIFEncoder, quantize, applyPalette } = await loadGif();
+    const fps = 25, delay = 1000 / fps; // GIF delays are in 1/100 s, so 25 fps (40 ms) keeps the timing exact
+    const transparent = $('bg').value === 'checker', gif = GIFEncoder();
+    await frames(fps, (canvas, ctx) => {
+      const { data } = ctx.getImageData(0, 0, canvas.width, canvas.height);
+      if (!transparent) {
+        const palette = quantize(data, 256);
+        return gif.writeFrame(applyPalette(dither(data, canvas.width), palette), canvas.width, canvas.height, { palette, delay, repeat: 0 });
+      }
+      // The alpha-aware format keeps only 4 bits per channel and bands the shading, so quantize the colours
+      // at full quality with 255 entries and add one more entry that stands for "transparent".
+      const clear = [];
+      for (let i = 3; i < data.length; i += 4) if (data[i] < 128) clear.push(i >> 2);
+      const opaque = Math.max(0, data.findIndex((v, i) => i % 4 === 3 && v >= 128) - 3), colours = data.slice(); // 0 when the frame is empty
+      for (const px of clear) colours.set(colours.subarray(opaque, opaque + 4), px * 4); // keep empty pixels out of the palette
+      const palette = quantize(colours, 255), index = applyPalette(dither(colours, canvas.width), palette);
+      for (const px of clear) index[px] = palette.length;
+      gif.writeFrame(index, canvas.width, canvas.height, { palette: [...palette, [0, 0, 0]], delay, repeat: 0, transparent: true, transparentIndex: palette.length, dispose: 2 });
+    });
+    gif.finish();
+    return new Blob([gif.bytes()], { type: 'image/gif' });
+  }
+
+  async function save(kind) {
+    $('exportError').textContent = ''; busy(true);
+    const started = performance.now();
+    try {
+      const blob = await (kind === 'mp4' ? saveMp4() : saveGif());
+      const range = $('range').value ? `-${$('range').value}` : '';
+      const a = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: `${current.name}${range}.${kind}` });
+      a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+      $('progress').textContent = `${a.download} 저장 (${(blob.size / 1024).toFixed(0)}KB, ${((performance.now() - started) / 1000).toFixed(1)}초)`;
+    } catch (e) {
+      $('progress').textContent = ''; $('exportError').textContent = '저장하지 못했습니다: ' + (e?.message || e);
+    } finally { busy(false); }
+  }
+  $('saveMp4').addEventListener('click', () => save('mp4'));
+  $('saveGif').addEventListener('click', () => save('gif'));
+
+  const pick = () => $('file').click();
+  $('open').addEventListener('click', pick);
+  $('drop').addEventListener('click', pick);
+  $('drop').addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); pick(); } });
+  $('file').addEventListener('change', e => { if (e.target.files[0]) show(e.target.files[0]); e.target.value = ''; });
+  addEventListener('dragover', e => { e.preventDefault(); document.body.classList.add('dragging'); });
+  addEventListener('dragleave', e => { if (!e.relatedTarget) document.body.classList.remove('dragging'); });
+  // ?f=name.lottie: open a file served next to this page (used to demo a freshly made animation)
+  const wanted = new URLSearchParams(location.search).get('f');
+  if (wanted && location.protocol.startsWith('http')) fetch(wanted, { cache: 'no-store' })
+    .then(r => (r.ok ? r.blob() : Promise.reject(new Error(r.status))))
+    .then(b => show(new File([b], wanted.split('/').pop())))
+    .catch(e => fail(`${wanted}: 불러오지 못했습니다 (${e.message}).`));
+  addEventListener('drop', e => { e.preventDefault(); document.body.classList.remove('dragging'); if (e.dataTransfer.files[0]) show(e.dataTransfer.files[0]); });
+</script>

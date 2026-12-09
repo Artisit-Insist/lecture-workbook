@@ -1,0 +1,68 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Lottie Lab</title>
+<!-- Preview with the dotLottie player (the same renderer LottieFiles uses).
+     ?f=<file .json or .lottie>  ?frames=0,40,...  ?cols=3  ?sheetonly=1  ?bg=white  ?width=1600 (sheet width)
+     ?raw=1  one frame at the animation's own pixel size, no margins or captions (for comparing with a reference)
+     A .lottie with a state machine reacts to the pointer in the top player. -->
+<style>
+  body { margin: 0; background: #111; color: #bbb; font: 13px system-ui; }
+  #main, #sheet, #status { max-width: 1100px; margin: 8px auto; }
+  canvas { display: block; width: 100%; background: var(--bg, #000); aspect-ratio: 16/9; }
+  #sheet { display: grid; gap: 6px; }
+  #sheet figure { margin: 0; }
+  #status { min-height: 1.4em; text-align: center; }
+  #status.error { color: #f66; }
+  body.raw { margin: 0; background: var(--bg, #000); }
+  body.raw #sheet { margin: 0; max-width: none; gap: 0; }
+  body.raw figcaption, body.raw #status { display: none; }
+</style>
+<div id="main"></div>
+<p id="status" role="status" aria-live="polite"></p>
+<div id="sheet"></div>
+<script type="module">
+  import { DotLottie } from 'https://cdn.jsdelivr.net/npm/@lottiefiles/dotlottie-web@0.83.2/+esm';
+  const q = new URLSearchParams(location.search), file = q.get('f');
+  const frames = (q.get('frames') || '0,30,60,90,120,150').split(',').map(Number);
+  if (q.get('bg')) document.body.style.setProperty('--bg', q.get('bg')); // dark artwork is invisible on the default black
+  const raw = q.has('raw');
+  if (raw) document.body.classList.add('raw');
+  if (q.get('width')) for (const id of ['main', 'sheet', 'status']) document.getElementById(id).style.maxWidth = q.get('width') + 'px';
+  const src = file + '?t=' + Date.now(), status = document.getElementById('status'), sheet = document.getElementById('sheet');
+  sheet.style.gridTemplateColumns = `repeat(${q.get('cols') || 3}, 1fr)`;
+
+  function player(parent, onLoad, opts) {
+    const canvas = document.createElement('canvas');
+    parent.append(canvas);
+    const p = new DotLottie({ canvas, src, renderConfig: { autoResize: true }, ...opts });
+    p.addEventListener('load', () => {
+      const { width, height } = p.animationSize();
+      canvas.style.aspectRatio = `${width}/${height}`;
+      if (raw) { // exact pixels; ?raw=48 scales the frame to 48 px wide
+        const k = +q.get('raw') > 1 ? +q.get('raw') / width : 1;
+        canvas.style.width = width * k + 'px'; canvas.width = width * k; canvas.height = Math.round(height * k); p.resize(); onLoad(p); return;
+      }
+      // size the drawing buffer after the new aspect ratio has been laid out, or the frame renders blurry
+      requestAnimationFrame(() => { canvas.width = canvas.clientWidth * devicePixelRatio; canvas.height = canvas.clientHeight * devicePixelRatio; p.resize(); onLoad(p); });
+    });
+    p.addEventListener('loadError', () => { status.className = 'error'; status.textContent = file + ' 을(를) 불러오지 못했습니다.'; });
+    return p;
+  }
+
+  if (q.has('sheetonly')) document.getElementById('main').remove();
+  else player(document.getElementById('main'), p => {
+    const machine = p.manifest?.stateMachines?.[0]?.id;
+    if (!machine) return;
+    p.addEventListener('stateMachineStateEntered', e => { status.textContent = `상태: ${e.state}`; });
+    if (p.stateMachineLoad(machine)) p.stateMachineStart();
+    else { status.className = 'error'; status.textContent = `상태 머신 "${machine}"을(를) 시작하지 못했습니다.`; }
+  }, { autoplay: true, loop: true });
+
+  for (const f of frames) {
+    const fig = document.createElement('figure'), cap = document.createElement('figcaption');
+    cap.textContent = 'frame ' + f; sheet.append(fig);
+    // the player ignores a frame past the last one and keeps showing frame 0, which reads as a broken end pose
+    player(fig, p => { const last = p.totalFrames - 1; if (f > last) cap.textContent += ` (past the end: showing last frame ${last})`; p.setFrame(Math.min(f, last)); }, { autoplay: false });
+    fig.append(cap);
+  }
+</script>
