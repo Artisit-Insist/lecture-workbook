@@ -30,11 +30,17 @@
   var hashOf = function (e) { return e.t === "s" ? "#" + e.pg : "#p" + e.no; };
   var pillOf = function (e) { return e.t === "s" ? "교안 " + e.pg + " / " + WB.meta.total + "쪽" : "실습 " + e.no; };
   var placeOf = function (e) { return e.t === "s" ? "교안 " + e.pg + "쪽" : "실습 " + e.no; };
-  function labelsOf(n) {
-    var s = WB.seq, e = s[n], p = s[n - 1], x = s[n + 1];
-    var prev = !p ? "‹ 이전" : e.t === "l" ? (p.t === "s" ? "‹ 교안 " + p.pg + "쪽" : "‹ 실습 " + p.no) : "‹ 이전";
-    var next = !x ? "끝" : x.t === "l" ? "실습 " + x.no + " 시작 ▶" : e.t === "l" ? "교안 " + x.pg + "쪽 ›" : "다음 ›";
-    return { prev: prev, next: next };
+  // 조건에 맞는 장마다 버튼 글이 기대값인지 본다. 맞는 장이 없으면 "건너뜀"
+  function eachPage(pick, sel, want) {
+    var hit = 0;
+    for (var n = 0; n < seq().length; n++) {
+      if (!pick(seq()[n], seq()[n - 1], seq()[n + 1])) continue;
+      hit++;
+      WB.go(n);
+      var w = want(seq()[n], seq()[n - 1], seq()[n + 1]);
+      must(txt(sel) === w, n + "번 장 " + sel + " '" + txt(sel) + "', 기대 '" + w + "'");
+    }
+    return hit ? undefined : "건너뜀";
   }
   var txt = function (s) { var el = $(s); return el ? el.textContent.trim() : null; };
   var visible = function (el) { return !!el && !el.hidden && !el.closest("[hidden]"); };
@@ -106,26 +112,41 @@
     }
     must($("#wipe").hidden, "모션 줄이기인데 가림막이 보임");
   }, "reduced");
-  check("nav.next-label-lab", async function () {
-    var e = seq().filter(function (x, i) { var y = seq()[i + 1]; return x.t === "s" && y && y.t === "l"; })[0];
-    if (!e) return "건너뜀";
-    WB.go(e.n);
-    var want = "실습 " + seq()[e.n + 1].no + " 시작 ▶";
-    must(txt("#next") === want, "다음 버튼 '" + txt("#next") + "', 기대 '" + want + "'");
+  check("nav.next-label-lab", async function () { // 교안→실습, 실습→실습 모두
+    return eachPage(function (e, p, x) { return x && x.t === "l"; }, "#next",
+      function (e, p, x) { return "실습 " + x.no + " 시작 ▶"; });
+  });
+  check("nav.next-label-to-slide", async function () { // 실습→교안
+    return eachPage(function (e, p, x) { return e.t === "l" && x && x.t === "s"; }, "#next",
+      function (e, p, x) { return "교안 " + x.pg + "쪽 ›"; });
+  });
+  check("nav.prev-label-lab", async function () { // 실습의 이전: 앞 교안 쪽번호, 앞이 실습이면 그 번호
+    return eachPage(function (e, p) { return e.t === "l" && p; }, "#prev",
+      function (e, p) { return p.t === "s" ? "‹ 교안 " + p.pg + "쪽" : "‹ 실습 " + p.no; });
+  });
+  check("nav.label-default", async function () { // 교안→교안은 기본 문구
+    var a = eachPage(function (e, p, x) { return e.t === "s" && x && x.t === "s"; }, "#next", function () { return "다음 ›"; });
+    var b = eachPage(function (e, p) { return e.t === "s"; }, "#prev", function () { return "‹ 이전"; });
+    return a && b;
   });
   check("nav.next-label-last", async function () {
     WB.go(last());
     must(txt("#next") === "끝", "다음 버튼 '" + txt("#next") + "'");
     must($("#next").disabled, "마지막 장에서 다음 버튼이 켜져 있음");
   });
-  check("nav.labels", async function () { // 모든 장의 이전·다음 문구 (실습 연달아, 실습 없음 포함)
+  check("nav.labels", async function () { // 처음·끝에서만 버튼이 꺼진다
     for (var n = 0; n < seq().length; n++) {
       WB.go(n);
-      var w = labelsOf(n);
-      must(txt("#prev") === w.prev, n + "번 장 이전 '" + txt("#prev") + "', 기대 '" + w.prev + "'");
-      must(txt("#next") === w.next, n + "번 장 다음 '" + txt("#next") + "', 기대 '" + w.next + "'");
       must($("#prev").disabled === (n === 0) && $("#next").disabled === (n === last()), n + "번 장 비활성 상태가 틀림");
     }
+  });
+  check("nav.bar-title", async function () {
+    if (!WB.meta.title) return txt("#home") === "처음" ? "건너뜀" : (function () { throw new Error("제목 없는데 '" + txt("#home") + "'"); })();
+    must(txt("#home") === WB.meta.title, "상단 제목 '" + txt("#home") + "', 기대 '" + WB.meta.title + "'");
+    must($("#home").getAttribute("aria-label") === "첫 장으로 — " + WB.meta.title, "aria-label '" + $("#home").getAttribute("aria-label") + "'");
+    WB.go(last());
+    $("#home").click();
+    must(WB.cur() === 0, "제목을 눌러도 첫 장으로 가지 않음");
   });
   check("nav.key-right", async function () {
     if (last() < 1) return "건너뜀";

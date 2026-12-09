@@ -47,6 +47,8 @@
   var hashOf = function (e) { return e.t === "s" ? "#" + e.pg : "#p" + e.no; };
   var sectionOf = function (e) { return e && document.getElementById(e.id); };
 
+  var home = $("#home"); // 상단 막대의 강의 제목. 누르면 첫 장
+  if (home && meta.title) { home.textContent = meta.title; home.setAttribute("aria-label", "첫 장으로 — " + meta.title); }
   ticks.forEach(function (t) {
     var e = seq[+t.dataset.go];
     if (e) t.setAttribute("aria-label", place(e) + " · " + e.title);
