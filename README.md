@@ -24,7 +24,7 @@
 
 Claude 웹(Customize → Skills → Upload a skill)과 ChatGPT 웹(Skills → Upload)에는 배포용 `lecture-workbook.zip`을 그대로 올린다(폴더 하나에 SKILL.md 하나, 50MB·500개 이하). Claude 웹은 Settings → Capabilities에서 코드 실행을 켜야 한다.
 
-ChatGPT 샌드박스에는 Chrome이 없을 수 있다. 그때는 `check.py`를 건너뛰고 빌드·lint만 돌린다.
+ChatGPT 샌드박스에서는 Chrome이 뜨지 않는다. `check.py`가 스스로 건너뛰고(종료 코드 2) 빌드·lint 결과만으로 충분하다. ChatGPT에서는 스킬 업로드 대신 zip을 채팅에 첨부해 "압축 풀고 SKILL.md대로 만들어 줘"라고 요청한다(업로드한 스킬 파일은 실행 환경에 들어가지 않음, 2026-12 Plus에서 확인).
 
 ## 명령
 

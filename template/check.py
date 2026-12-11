@@ -50,7 +50,9 @@ class Browser:
         self.p = subprocess.Popen(
             [CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
              "--remote-debugging-pipe", "--user-data-dir=" + self.dir,
-             "--host-resolver-rules=MAP * ~NOTFOUND", "about:blank"],
+             "--host-resolver-rules=MAP * ~NOTFOUND"]
+            + (["--no-sandbox"] if os.geteuid() == 0 else [])  # root(컨테이너)에서는 Chrome 이 이것 없이 뜨지 않음
+            + ["about:blank"],
             close_fds=False, preexec_fn=fds, stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         os.close(r1)
@@ -208,6 +210,12 @@ def main(argv):
     if not CHROME or not os.path.isfile(CHROME):
         print("Chrome/Chromium 을 찾지 못해 화면 점검을 건너뜁니다(build.py·lint.py 결과는 그대로 유효). "
               "있으면 환경변수 CHROME 에 실행 파일 경로를 적어 다시 실행하세요.", file=sys.stderr)
+        return 2
+    try:  # 파일은 있어도 실행이 안 되는 환경(ChatGPT 샌드박스 등)은 실패가 아니라 건너뜀
+        Browser(limit=30).close()
+    except Exception as e:
+        print("Chrome 을 띄우지 못해 화면 점검을 건너뜁니다(%s). build.py·lint.py 결과는 그대로 유효합니다. "
+              "dist/index.html 을 브라우저로 직접 열어 확인하세요." % e, file=sys.stderr)
         return 2
     page = build(HERE, check=True, md=md)
     code = 0

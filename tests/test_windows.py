@@ -63,6 +63,17 @@ class CheckOnWindowsTest(unittest.TestCase):
         b.assert_not_called()
         self.assertIn("윈도우", "".join(str(c.args[0]) for c in err.write.call_args_list))
 
+    def test_chrome_that_cannot_start_skips(self):
+        # ChatGPT 샌드박스처럼 Chrome 파일은 있는데 실행이 안 되면 실패(1)가 아니라 건너뜀(2)
+        sys.path.insert(0, str(TPL))
+        import check
+        with mock.patch.object(check.os, "name", "posix"), mock.patch.object(check, "CHROME", __file__), \
+                mock.patch.object(check, "Browser", side_effect=RuntimeError("Chrome 이 응답 없이 닫혔습니다.")), \
+                mock.patch.object(check, "build") as b, mock.patch("sys.stderr") as err:
+            self.assertEqual(check.main([]), 2)
+        b.assert_not_called()
+        self.assertIn("건너뜁니다", "".join(str(c.args[0]) for c in err.write.call_args_list))
+
 
 if __name__ == "__main__":
     unittest.main()
