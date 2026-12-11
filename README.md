@@ -4,8 +4,9 @@
 
 ## 필요한 것
 
-- Python 3.9 이상(표준 라이브러리만). 빌드에 네트워크·Node가 필요 없다.
-- 화면 점검(`check.py`)만 Chrome 또는 Chromium. 다른 위치면 `CHROME=/경로/chrome`. 없으면 건너뛰어도 된다.
+- Python 3.9 이상(표준 라이브러리만). 빌드에 네트워크·Node가 필요 없다. 맥·윈도우·리눅스 모두 된다(윈도우는 `python3` 대신 `py`).
+- Claude 웹·ChatGPT 웹에서 쓸 때는 파이썬이 그쪽 실행 환경에서 돌아가므로 내 컴퓨터에 설치할 것이 없다.
+- 화면 점검(`check.py`)만 Chrome 또는 Chromium(맥·리눅스). 다른 위치면 `CHROME=/경로/chrome`. 없거나 윈도우면 건너뛰고 `dist/index.html`을 브라우저로 직접 열어 본다.
 - `icons-src/*.mjs`는 아이콘을 다시 만들 때만 쓰는 원본이라 Node가 필요하다. 평소에는 쓰지 않는다.
 
 ## 설치
@@ -18,22 +19,19 @@
 | Codex | `~/.agents/skills/` 또는 `~/.codex/skills/`, 저장소별: `.agents/skills/` |
 | Gemini CLI | `~/.gemini/skills/` 또는 `~/.agents/skills/` (설정에서 skills 기능을 켜야 함) |
 | Antigravity | 작업 폴더 `.agents/skills/`(예전 `.agent/skills/`), 전체: `~/.gemini/config/skills/` |
-| ChatGPT | Skills → Create → Upload 에 zip 올리기(아래) |
+| Claude 웹 | Customize → Skills → Upload a skill 에 zip 올리기(아래) |
+| ChatGPT 웹 | Skills → Add(Create) → Upload 에 zip 올리기(아래) |
 
-ChatGPT용 zip(폴더 하나에 SKILL.md 하나, 50MB·500개 이하):
-
-```
-cd <스킬이 든 상위 폴더>
-zip -r lecture-workbook.zip lecture-workbook -x '*/.git/*' '*/.superpowers/*' '*/dist/*' '*__pycache__*'
-```
+Claude 웹(Customize → Skills → Upload a skill)과 ChatGPT 웹(Skills → Upload)에는 배포용 `lecture-workbook.zip`을 그대로 올린다(폴더 하나에 SKILL.md 하나, 50MB·500개 이하). Claude 웹은 Settings → Capabilities에서 코드 실행을 켜야 한다.
 
 ChatGPT 샌드박스에는 Chrome이 없을 수 있다. 그때는 `check.py`를 건너뛰고 빌드·lint만 돌린다.
 
 ## 명령
 
-`template/`를 강의 폴더로 복사한 뒤 그 안에서:
+새 강의 폴더를 만든 뒤 그 안에서:
 
 ```
+python3 <스킬 폴더>/new_deck.py 강의명   # template/ 복사 (윈도우: py)
 python3 build.py     # dist/index.html
 python3 lint.py      # 문법·파일·분량 점검
 python3 check.py     # 헤드리스 Chrome 화면 점검 (선택)

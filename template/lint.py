@@ -203,4 +203,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):  # 한글 윈도우 콘솔(cp949)에서 못 찍는 글자는 ? 로
+        sys.stdout.reconfigure(errors="replace")
+        sys.stderr.reconfigure(errors="replace")
     sys.exit(main(sys.argv[1:]))

@@ -201,6 +201,10 @@ def main(argv):
         else:
             print("사용법: python3 check.py [--md 파일.md] [--shots]", file=sys.stderr)
             return 1
+    if os.name == "nt":  # shortcut: Chrome 파이프 연결이 fd 3·4(POSIX)라 윈도우는 지원하지 않음 — 필요해지면 --remote-debugging-port 방식으로
+        print("윈도우에서는 화면 점검(check.py)을 건너뜁니다(build.py·lint.py 결과는 그대로 유효). "
+              "dist/index.html 을 브라우저로 직접 열어 확인하세요.", file=sys.stderr)
+        return 2
     if not CHROME or not os.path.isfile(CHROME):
         print("Chrome/Chromium 을 찾지 못해 화면 점검을 건너뜁니다(build.py·lint.py 결과는 그대로 유효). "
               "있으면 환경변수 CHROME 에 실행 파일 경로를 적어 다시 실행하세요.", file=sys.stderr)
@@ -224,4 +228,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
+    if hasattr(sys.stdout, "reconfigure"):  # 한글 윈도우 콘솔(cp949)에서 못 찍는 글자는 ? 로
+        sys.stdout.reconfigure(errors="replace")
+        sys.stderr.reconfigure(errors="replace")
     sys.exit(main(sys.argv[1:]))
