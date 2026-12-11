@@ -385,6 +385,11 @@ mark.ph {
   transform: translate(0, -50%) rotate(45deg);
 }
 .c-step:last-child { background: var(--ink); color: var(--paper); }
+/* 2단 안에서는 좁아 글자가 끊기므로 세로로 쌓고 화살표를 아래로 */
+.c-col .c-flow { grid-auto-flow: row; gap: 34px; }
+.c-col .c-step { padding: 14px 24px; font-size: 28px; }
+.c-col .c-step::before { display: inline; margin: 0 16px 0 0; font-size: 22px; }
+.c-col .c-step + .c-step::after { left: 50%; top: -24px; width: 18px; height: 18px; border-width: 3px; transform: translate(-50%, -60%) rotate(135deg); }
 .c-step:last-child::before { color: var(--mark); }
 
 /* ---- 프롬프트·코드 상자 ---- */

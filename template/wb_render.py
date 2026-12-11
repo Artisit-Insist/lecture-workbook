@@ -179,6 +179,9 @@ def lab_html(p, e, ctx):
                 main += "<p>" + para(it["text"]) + "</p>"
             elif k == "img":
                 main += fig(it, ctx)
+            elif k == "file":
+                main += ('<div class="lab-files"><button type="button" class="btn-file" data-file="%s">'
+                         '<span class="lbl">%s 내려받기</span></button></div>' % (esc(it["text"]), esc(it["text"])))
             elif k == "check":
                 main += '<button type="button" class="chk" aria-pressed="false" data-c="%d">%s</button>' % (ci, inline(it["text"]))
                 ci += 1
@@ -195,10 +198,6 @@ def lab_html(p, e, ctx):
                     k, bi, attr_text(it["text"]), label, ph(esc(it["text"])), btn)
                 bi += 1
         main += "</div>"
-    if p["files"]:
-        main += '<div class="lab-files">' + "".join(
-            '<button type="button" class="btn-file" data-file="%s"><span class="lbl">%s 내려받기</span></button>' % (esc(f), esc(f))
-            for f in p["files"]) + "</div>"
     side = ""
     if p["min"]:
         side += ('<div class="timer" data-min="%d"><span class="ico" data-icon="timer"></span><b class="t-clk">%d:00</b>'

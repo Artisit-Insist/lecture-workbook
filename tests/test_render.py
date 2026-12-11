@@ -108,6 +108,12 @@ class RenderTest(unittest.TestCase):
             self.assertIn(s, h)
         self.assertEqual(r["files"], ["수요조사_예시.csv"])
 
+    def test_file_button_where_written(self):
+        md = "<!-- lab 5분 -->\n# 실\n목표: a\n결과물: b\n\n## 하나\n\n@file a.csv\n\n## 둘\n\n- [ ] 확인\n"
+        h = render(parse(md))["labs_html"]
+        self.assertEqual(h.count('class="btn-file"'), 1)
+        self.assertLess(h.index('data-file="a.csv"'), h.index(">둘<"))  # 적은 단계 안에, 다음 단계보다 앞
+
     def test_no_time_no_timer(self):
         x = render(parse(TWOLABS))
         first = x["labs_html"].split("</section>")[0]

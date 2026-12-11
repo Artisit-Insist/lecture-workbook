@@ -276,6 +276,7 @@ def parse_lab(lines, minutes, warn):
         m = re.match(r"^@file\s+(.+)$", ln)
         if m:
             page["files"].append(m.group(1).strip())
+            cur().append({"k": "file", "text": m.group(1).strip()})  # 버튼은 적은 자리에 그린다
             i += 1
             continue
         if warn.line(ln):

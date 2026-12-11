@@ -58,10 +58,10 @@ class ParseTest(unittest.TestCase):
         lab = d["pages"][4]
         self.assertEqual((lab["min"], lab["goal"] != "", lab["files"]), (12, True, ["수요조사_예시.csv"]))
         self.assertEqual([i["k"] for s in lab["steps"] for i in s["items"]].count("check"), 2)
-        self.assertEqual([s["title"] for s in lab["steps"]], ["회의록 붙여 넣기", "내 말로 바꾸기"])
+        self.assertEqual([s["title"] for s in lab["steps"]], ["", "회의록 붙여 넣기", "내 말로 바꾸기"])  # 첫 ## 앞 @file 은 제목 없는 첫 단계
         self.assertEqual(lab["title"], "회의록 한 장 요약")
         kinds = [i["k"] for s in lab["steps"] for i in s["items"]]
-        self.assertEqual(kinds, ["text", "copy", "type", "check", "check"])
+        self.assertEqual(kinds, ["file", "text", "copy", "type", "check", "check"])
 
     def test_nasty_text_survives(self):
         t = [i for s in n["pages"][-1]["steps"] for i in s["items"] if i["k"] == "copy"][0]["text"]
