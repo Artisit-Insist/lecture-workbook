@@ -1,21 +1,31 @@
 #!/usr/bin/env python3
-"""dist/check.html 을 헤드리스 Chrome 에서 열어 selfcheck.js 결과를 읽는다. 표준 라이브러리만 쓴다.
+"""dist/check.html 을 헤드리스 Chrome(또는 Edge) 에서 열어 selfcheck.js 결과를 읽는다. 표준 라이브러리만 쓴다.
 
 창 크기 플래그(--window-size)는 macOS 헤드리스에서 폭 500 아래로 내려가지 않아,
-Chrome 을 --remote-debugging-pipe 로 띄우고 DevTools 명령(Emulation)으로 화면 크기와
-모션 줄이기를 정한다. 웹소켓 없이 파이프(fd 3, 4)로 JSON 을 주고받는다.
+Chrome 을 --remote-debugging-port 로 띄우고 DevTools 명령(Emulation)으로 화면 크기와
+모션 줄이기를 정한다. 맥·윈도우·리눅스가 같은 길(127.0.0.1 웹소켓)로 JSON 을 주고받는다.
 """
-import json, os, select, shutil, subprocess, sys, tempfile, time
+import base64, json, os, select, shutil, socket, subprocess, sys, tempfile, time
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from build import build  # noqa: E402
 
-MAC_CHROME = "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome"
-# 환경변수 CHROME 이 있으면 그것만 쓴다. 없으면 맥 기본 위치, 그다음 PATH 의 Chrome·Chromium
-CHROME = os.environ.get("CHROME") or (MAC_CHROME if os.path.isfile(MAC_CHROME) else next(
-    filter(None, map(shutil.which, ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome"))), ""))
+
+def find_chrome():
+    """환경변수 CHROME 이 있으면 그것만 쓴다. 없으면 맥·윈도우 기본 위치(윈도우는 늘 깔린 Edge 까지), 그다음 PATH."""
+    if os.environ.get("CHROME"):
+        return os.environ["CHROME"]
+    places = ["/Applications/Google Chrome.app/Contents/MacOS/Google Chrome", "/Applications/Chromium.app/Contents/MacOS/Chromium"]
+    for base in filter(None, (os.environ.get(k) for k in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA"))):
+        places += [os.path.join(base, "Google", "Chrome", "Application", "chrome.exe"),
+                   os.path.join(base, "Microsoft", "Edge", "Application", "msedge.exe")]
+    names = ("google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome", "msedge")
+    return next((x for x in places if os.path.isfile(x)), None) or next(filter(None, map(shutil.which, names)), "")
+
+
+CHROME = find_chrome()
 SIZES = [(1280, 720), (375, 812)]
 WAIT = 60  # Chrome 을 한 번 띄워 모든 판을 마칠 때까지의 최대 초
 # 이어서 하기 점검용 저장값. selfcheck.js 의 nav.resume 과 같은 식이어야 한다
@@ -29,8 +39,8 @@ class Timeout(Exception):
 class Browser:
     def __init__(self, limit=WAIT):
         self.deadline = time.time() + limit  # 이 Chrome 으로 하는 모든 일의 마감
-        self.p = self.out = self.inp = self.sid = None
-        self.buf, self.mid = b"", 0
+        self.p = self.sock = self.sid = None
+        self.buf, self.mid = bytearray(), 0
         self.dir = tempfile.mkdtemp(prefix="wbcheck-")
         try:
             self._start()
@@ -39,28 +49,84 @@ class Browser:
             raise
 
     def _start(self):
-        r1, w1 = os.pipe()
-        r2, w2 = os.pipe()
-
-        def fds():  # Chrome 은 fd 3 에서 읽고 fd 4 에 쓴다
-            a, b = os.dup(r1), os.dup(w2)
-            os.dup2(a, 3)
-            os.dup2(b, 4)
-
+        root = getattr(os, "geteuid", lambda: 1)() == 0  # root(컨테이너)에서는 Chrome 이 --no-sandbox 없이 뜨지 않음
         self.p = subprocess.Popen(
             [CHROME, "--headless=new", "--disable-gpu", "--no-first-run", "--no-default-browser-check",
-             "--remote-debugging-pipe", "--user-data-dir=" + self.dir,
-             "--host-resolver-rules=MAP * ~NOTFOUND"]
-            + (["--no-sandbox"] if os.geteuid() == 0 else [])  # root(컨테이너)에서는 Chrome 이 이것 없이 뜨지 않음
-            + ["about:blank"],
-            close_fds=False, preexec_fn=fds, stdin=subprocess.DEVNULL,
-            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        os.close(r1)
-        os.close(w2)
-        self.out = os.fdopen(w1, "wb", buffering=0)
-        self.inp = os.fdopen(r2, "rb", buffering=0)
+             "--remote-debugging-port=0", "--user-data-dir=" + self.dir,
+             "--host-resolver-rules=MAP * ~NOTFOUND"] + (["--no-sandbox"] if root else []) + ["about:blank"],
+            stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        # Chrome 은 빈 포트를 골라 user-data-dir/DevToolsActivePort 에 "포트\n/devtools/browser/…" 로 적는다
+        port_file = Path(self.dir) / "DevToolsActivePort"
+        while True:
+            lines = port_file.read_text(encoding="utf-8").split("\n") if port_file.exists() else []
+            if len(lines) >= 2 and lines[1].strip():
+                break
+            if self.p.poll() is not None:
+                raise RuntimeError("Chrome 이 응답 없이 닫혔습니다.")
+            if time.time() > self.deadline:
+                raise Timeout("Chrome 이 디버깅 포트를 열지 않음 (시간 초과)")
+            time.sleep(0.05)
+        port, path = lines[0].strip(), lines[1].strip()
+        self.sock = socket.create_connection(("127.0.0.1", int(port)), timeout=10)
+        self.sock.settimeout(None)  # 이후 기다림은 select 와 마감으로
+        key = base64.b64encode(os.urandom(16)).decode()
+        self.sock.sendall(("GET %s HTTP/1.1\r\nHost: 127.0.0.1:%s\r\nUpgrade: websocket\r\nConnection: Upgrade\r\n"
+                           "Sec-WebSocket-Key: %s\r\nSec-WebSocket-Version: 13\r\n\r\n" % (path, port, key)).encode())
+        while b"\r\n\r\n" not in self.buf:
+            self._fill(self.deadline)
+        head, _, rest = bytes(self.buf).partition(b"\r\n\r\n")
+        self.buf = bytearray(rest)
+        if b" 101 " not in head.split(b"\r\n", 1)[0]:
+            raise RuntimeError("DevTools 웹소켓 연결 거절: %s" % head.split(b"\r\n", 1)[0].decode(errors="replace"))
         tid = next(t["targetId"] for t in self.send("Target.getTargets")["targetInfos"] if t["type"] == "page")
         self.sid = self.send("Target.attachToTarget", {"targetId": tid, "flatten": True})["sessionId"]
+
+    def _fill(self, end):
+        """소켓에서 한 번 더 읽어 buf 에 붙인다. 마감을 넘기면 Timeout."""
+        left = end - time.time()
+        if left <= 0 or not select.select([self.sock], [], [], left)[0]:
+            raise Timeout("응답 없음 (시간 초과)")
+        chunk = self.sock.recv(1 << 16)
+        if not chunk:
+            raise RuntimeError("Chrome 이 응답 없이 닫혔습니다.")
+        self.buf += chunk
+
+    def _take(self, n, end):
+        while len(self.buf) < n:
+            self._fill(end)
+        out = bytes(self.buf[:n])
+        del self.buf[:n]
+        return out
+
+    def _frame(self, data):
+        """웹소켓 글 한 통(클라이언트는 가려서 보낸다, RFC 6455)."""
+        n, mask = len(data), os.urandom(4)
+        head = bytes([0x81]) + (bytes([0x80 | n]) if n < 126 else bytes([0xFE]) + n.to_bytes(2, "big") if n < 65536
+                                else bytes([0xFF]) + n.to_bytes(8, "big"))
+        key = int.from_bytes((mask * (n // 4 + 1))[:n], "big")
+        body = (int.from_bytes(data, "big") ^ key).to_bytes(n, "big") if n else b""
+        self.sock.sendall(head + mask + body)
+
+    def _message(self, end):
+        """웹소켓 글 한 통을 받는다(조각난 글은 이어 붙이고 ping·pong 은 버린다)."""
+        parts = []
+        while True:
+            b0, b1 = self._take(2, end)
+            n = b1 & 0x7F
+            if n >= 126:
+                n = int.from_bytes(self._take(2 if n == 126 else 8, end), "big")
+            mask = self._take(4, end) if b1 & 0x80 else None
+            data = self._take(n, end)
+            if mask:
+                data = bytes(c ^ mask[i & 3] for i, c in enumerate(data))
+            op = b0 & 0x0F
+            if op == 8:
+                raise RuntimeError("Chrome 이 응답 없이 닫혔습니다.")
+            if op in (9, 10):
+                continue
+            parts.append(data)
+            if b0 & 0x80:
+                return b"".join(parts)
 
     def send(self, method, params=None, end=None):
         """명령 하나를 보내고 답을 기다린다. 마감(end, 기본은 이 Chrome 의 마감)을 넘기면 Timeout."""
@@ -69,18 +135,9 @@ class Browser:
         msg = {"id": self.mid, "method": method, "params": params or {}}
         if self.sid:
             msg["sessionId"] = self.sid
-        self.out.write(json.dumps(msg).encode() + b"\0")
+        self._frame(json.dumps(msg).encode())
         while True:
-            while b"\0" not in self.buf:
-                left = end - time.time()
-                if left <= 0 or not select.select([self.inp], [], [], left)[0]:
-                    raise Timeout("응답 없음 (시간 초과)")
-                chunk = self.inp.read(1 << 16)
-                if not chunk:
-                    raise RuntimeError("Chrome 이 응답 없이 닫혔습니다.")
-                self.buf += chunk
-            raw, self.buf = self.buf.split(b"\0", 1)
-            d = json.loads(raw)
+            d = json.loads(self._message(end))
             if d.get("id") == self.mid:  # 이벤트는 버린다
                 if "error" in d:
                     raise RuntimeError("%s: %s" % (method, d["error"].get("message")))
@@ -108,12 +165,8 @@ class Browser:
             except Exception:
                 self.p.kill()
                 self.p.wait()
-        for f in (self.out, self.inp):
-            try:
-                if f:
-                    f.close()
-            except OSError:
-                pass
+        if self.sock:
+            self.sock.close()
         shutil.rmtree(self.dir, ignore_errors=True)
 
 
@@ -203,10 +256,6 @@ def main(argv):
         else:
             print("사용법: python3 check.py [--md 파일.md] [--shots]", file=sys.stderr)
             return 1
-    if os.name == "nt":  # shortcut: Chrome 파이프 연결이 fd 3·4(POSIX)라 윈도우는 지원하지 않음 — 필요해지면 --remote-debugging-port 방식으로
-        print("윈도우에서는 화면 점검(check.py)을 건너뜁니다(build.py·lint.py 결과는 그대로 유효). "
-              "dist/index.html 을 브라우저로 직접 열어 확인하세요.", file=sys.stderr)
-        return 2
     if not CHROME or not os.path.isfile(CHROME):
         print("Chrome/Chromium 을 찾지 못해 화면 점검을 건너뜁니다(build.py·lint.py 결과는 그대로 유효). "
               "있으면 환경변수 CHROME 에 실행 파일 경로를 적어 다시 실행하세요.", file=sys.stderr)

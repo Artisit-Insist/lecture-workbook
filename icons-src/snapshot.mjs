@@ -10,19 +10,19 @@
 // Needs Chrome or Chromium, plus network access for the player. Set CHROME to point at another browser.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { existsSync, mkdtempSync, rmSync, readFileSync } from 'node:fs';
-import { execFile, execFileSync } from 'node:child_process';
+import { mkdtempSync, rmSync, readFileSync } from 'node:fs';
+import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
 import { tmpdir } from 'node:os';
 import { extname, join, resolve, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findChrome, unzipFiles } from './lib.mjs';
 
 const [file, frames = '0,10,20', out = 'snapshot.png'] = process.argv.slice(2);
 if (!file) { console.error('usage: node snapshot.mjs <file> [frames] [out.png]'); process.exit(1); }
 
 const dir = fileURLToPath(new URL('.', import.meta.url));
-const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => p && existsSync(p));
+const chrome = findChrome();
 if (!chrome) { console.error('Chrome not found. Set CHROME=/path/to/chrome'); process.exit(1); }
 
 const TYPES = { '.html': 'text/html', '.json': 'application/json', '.lottie': 'application/zip', '.mjs': 'text/javascript' };
@@ -39,7 +39,7 @@ const raw = !!process.env.RAW, rawW = +process.env.RAW > 1 ? +process.env.RAW : 
 // the animation's own size, needed to size the window for a raw frame
 const size = () => {
   const text = file.endsWith('.lottie')
-    ? execFileSync('unzip', ['-p', resolve(dir, basename(file)), execFileSync('unzip', ['-Z1', resolve(dir, basename(file))]).toString().split('\n').find(e => /^a(nimations)?\/.+\.json$/.test(e))], { maxBuffer: 1 << 28 }).toString()
+    ? Object.entries(unzipFiles(resolve(dir, basename(file)))).find(([e]) => /^a(nimations)?\/.+\.json$/.test(e))[1].toString()
     : readFileSync(resolve(dir, basename(file)), 'utf8');
   const d = JSON.parse(text); return rawW ? [rawW, Math.round(d.h * rawW / d.w)] : [d.w, d.h];
 };

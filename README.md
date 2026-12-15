@@ -4,14 +4,28 @@
 
 ## 필요한 것
 
-- Python 3.9 이상(표준 라이브러리만). 빌드에 네트워크·Node가 필요 없다. 맥·윈도우·리눅스 모두 된다(윈도우는 `python3` 대신 `py`).
+- Python 3.9 이상(표준 라이브러리만). 빌드에 네트워크·Node가 필요 없다. 맥·윈도우·리눅스에서 명령이 같다(윈도우는 `python3` 대신 `py`).
 - Claude 웹·ChatGPT 웹에서 쓸 때는 파이썬이 그쪽 실행 환경에서 돌아가므로 내 컴퓨터에 설치할 것이 없다.
-- 화면 점검(`check.py`)만 Chrome 또는 Chromium(맥·리눅스). 다른 위치면 `CHROME=/경로/chrome`. 없거나 윈도우면 건너뛰고 `dist/index.html`을 브라우저로 직접 열어 본다.
-- `icons-src/*.mjs`는 아이콘을 다시 만들 때만 쓰는 원본이라 Node가 필요하다. 평소에는 쓰지 않는다.
+- 화면 점검(`check.py`)만 Chrome·Chromium·Edge 중 하나. 맥·윈도우 기본 위치를 스스로 찾고, 윈도우는 기본으로 깔린 Edge로도 된다. 다른 위치면 환경변수 `CHROME`에 경로를 적는다(맥: `CHROME=/경로/chrome python3 check.py`, 윈도우 PowerShell: `$env:CHROME="C:\경로\chrome.exe"; py check.py`). 브라우저가 없으면 건너뛰고(종료 코드 2) `dist/index.html`을 직접 열어 본다.
+- `icons-src/`는 Lottie 아이콘(`.lottie`)과 글꼴을 다시 만들 때만 쓴다. 평소에는 필요 없다(아래 "아이콘 다시 만들기").
+
+## 어디서 쓰나
+
+| 도구 | 맥 | 윈도우 | 비고 |
+|---|---|---|---|
+| Claude Code | ○ | ○ | 전체(빌드·점검·화면 점검) |
+| Codex | ○ | ○ | 전체 |
+| Antigravity | ○ | ○ | 전체 |
+| Gemini CLI | ○ | ○ | 전체 |
+| Claude 웹·데스크톱 앱 | ○ | ○ | 코드 실행 환경에서 빌드·점검까지. 화면 점검은 건너뛸 수 있음 |
+| ChatGPT 웹 | ○ | ○ | zip을 채팅에 첨부하는 방식만(아래) |
+| Gemini 웹 | × | × | 스킬 업로드·폴더 실행이 없어 지원하지 않음. Gemini CLI나 Antigravity를 쓴다 |
+
+Lottie 아이콘을 새로 만드는 작업(`icons-src/`, Node)은 Claude Code·Codex·Antigravity·Gemini CLI처럼 내 컴퓨터에서 명령을 돌리는 도구에서만 한다.
 
 ## 설치
 
-이 폴더(`lecture-workbook/`)를 통째로 아래 위치에 복사한다. 폴더 이름은 바꾸지 않는다.
+이 폴더(`lecture-workbook/`)를 통째로 아래 위치에 복사한다. 폴더 이름은 바꾸지 않는다. `~`는 맥에서 `/Users/이름`, 윈도우에서 `C:\Users\이름`이다.
 
 | 도구 | 위치 |
 |---|---|
@@ -19,12 +33,12 @@
 | Codex | `~/.agents/skills/` 또는 `~/.codex/skills/`, 저장소별: `.agents/skills/` |
 | Gemini CLI | `~/.gemini/skills/` 또는 `~/.agents/skills/` (설정에서 skills 기능을 켜야 함) |
 | Antigravity | 작업 폴더 `.agents/skills/`(예전 `.agent/skills/`), 전체: `~/.gemini/config/skills/` |
-| Claude 웹 | Customize → Skills → Upload a skill 에 zip 올리기(아래) |
-| ChatGPT 웹 | Skills → Add(Create) → Upload 에 zip 올리기(아래) |
+| Claude 웹 | 플러그인 → 추가 → 플러그인 업로드에 zip 올리기(아래) |
+| ChatGPT 웹 | zip을 채팅에 첨부(아래) |
 
-Claude 웹(Customize → Skills → Upload a skill)과 ChatGPT 웹(Skills → Upload)에는 배포용 `lecture-workbook.zip`을 그대로 올린다(폴더 하나에 SKILL.md 하나, 50MB·500개 이하). Claude 웹은 Settings → Capabilities에서 코드 실행을 켜야 한다.
+Claude 웹에는 배포용 `lecture-workbook.zip`을 그대로 올린다(폴더 하나에 SKILL.md 하나, 50MB·500개 이하). 설정에서 코드 실행을 켜야 한다. 파이썬 없는 윈도우 PC의 브라우저에서도 빌드·점검까지 돈다(2026-12 확인).
 
-ChatGPT 샌드박스에서는 Chrome이 뜨지 않는다. `check.py`가 스스로 건너뛰고(종료 코드 2) 빌드·lint 결과만으로 충분하다. ChatGPT에서는 스킬 업로드 대신 zip을 채팅에 첨부해 "압축 풀고 SKILL.md대로 만들어 줘"라고 요청한다(업로드한 스킬 파일은 실행 환경에 들어가지 않음, 2026-12 Plus에서 확인).
+ChatGPT는 스킬로 올려도 실행 환경에 파일이 들어가지 않는다(2026-12 Plus에서 확인). 대신 zip을 채팅에 첨부해 "압축 풀고 SKILL.md대로 만들어 줘"라고 요청한다. 샌드박스에서는 Chrome이 뜨지 않아 `check.py`가 스스로 건너뛰고(종료 코드 2) 빌드·lint 결과만으로 충분하다.
 
 ## 명령
 
@@ -37,7 +51,18 @@ python3 lint.py      # 문법·파일·분량 점검
 python3 check.py     # 헤드리스 Chrome 화면 점검 (선택)
 ```
 
-스킬 자체 시험: 이 폴더에서 `python3 -m unittest discover -s tests`.
+스킬 자체 시험: 이 폴더에서 `python3 -m unittest discover -s tests`(윈도우: `py -m unittest discover -s tests`).
+
+## 아이콘 다시 만들기 (선택)
+
+Node 18 이상만 있으면 맥·윈도우·리눅스에서 같다(zip·Chrome 찾기도 Node 안에서 한다).
+
+```
+node icons-src/copy.mjs      # template/icons/copy.lottie (done.mjs, timer.mjs 도 같음)
+node icons-src/snapshot.mjs copy.lottie 0,12,24 out.png   # 눈으로 확인 (icons-src 에 .lottie 를 두고, Chrome·Edge 필요)
+```
+
+글꼴(`template/fonts/`)은 Pretendard를 설치한 뒤 `uvx --with fonttools --with brotli python icons-src/subset-fonts.py`(또는 `pip install fonttools brotli` 후 `python3`/`py`)로 다시 만든다.
 
 ## 라이선스
 

@@ -8,18 +8,18 @@
 // The file must sit in this folder. Needs Chrome or Chromium (set CHROME to point at another browser) and network access.
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { existsSync, mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, rmSync } from 'node:fs';
 import { execFile } from 'node:child_process';
 import { tmpdir } from 'node:os';
 import { join, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findChrome } from './lib.mjs';
 
 const [file, script = ''] = process.argv.slice(2);
 if (!file) { console.error('usage: node statecheck.mjs <file.lottie> "enter 0.5,0.5; wait 700; down 0.5,0.5; wait 3000"'); process.exit(1); }
 const steps = script.split(';').map(s => s.trim()).filter(Boolean);
 const dir = fileURLToPath(new URL('.', import.meta.url));
-const chrome = [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
-  '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => p && existsSync(p));
+const chrome = findChrome();
 if (!chrome) { console.error('Chrome not found. Set CHROME=/path/to/chrome'); process.exit(1); }
 
 const html = `<!doctype html><meta charset="utf-8"><canvas id="c" style="width:300px;aspect-ratio:1;display:block"></canvas>

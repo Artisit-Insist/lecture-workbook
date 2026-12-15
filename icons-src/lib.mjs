@@ -1,6 +1,7 @@
 // Small authoring layer for Lottie JSON and dotLottie files. No dependencies.
 // A scene script composes shapes into layers (back to front), animates them, then writes the file.
-import { writeFileSync, mkdtempSync, mkdirSync, rmSync, copyFileSync, existsSync, statSync } from 'node:fs';
+import { writeFileSync, readFileSync, readdirSync, mkdtempSync, mkdirSync, rmSync, copyFileSync, existsSync, statSync } from 'node:fs';
+import { deflateRawSync, inflateRawSync } from 'node:zlib';
 import { execFileSync } from 'node:child_process';
 import { tmpdir, homedir } from 'node:os';
 import { join, basename, dirname, resolve } from 'node:path';
@@ -259,7 +260,7 @@ function findFont(name) {
 // Packs only the letters used (subset-font.py, which needs fontTools). Returns false when that cannot run.
 function subsetFont(from, to, letters) {
   const script = fileURLToPath(new URL('./subset-font.py', import.meta.url)), args = [script, from, to, [...new Set(letters)].join(''), 'Lottie Text'];
-  for (const [cmd, pre] of [['python3', []], ['uvx', ['-q', '--with', 'fonttools', 'python3']]]) {
+  for (const [cmd, pre] of [['python3', []], ['python', []], ['py', []], ['uvx', ['-q', '--with', 'fonttools', 'python']]]) { // py, python: Windows
     try { execFileSync(cmd, [...pre, ...args], { stdio: 'ignore' }); return true; } catch { /* try the next way */ }
   }
   console.log(`${basename(from)}: packed whole (${(statSync(from).size / 1048576).toFixed(1)} MB). To pack only the letters used, keep subset-font.py next to lib.mjs and install fontTools (pip install fonttools)`);
@@ -376,7 +377,6 @@ export const themeVector = (id, value) => ({ id, type: 'Vector', value });
 //   writeDotLottie(url, { idle: docA, success: docB })       several animations in one file (player.loadAnimation(id))
 //   writeDotLottie(url, doc, { button: machine }, { dark: [themeColor('ink', '#ffffff')] })
 // Pictures, fonts and sounds a scene added with image() / font() / sound() are packed in as i/, f/ and u/.
-// shortcut: shells out to the system `zip`, present on macOS and Linux; swap in a zip library to run elsewhere.
 export function writeDotLottie(url, docs, machines = {}, themes = {}) {
   const out = fileURLToPath(url), dir = mkdtempSync(join(tmpdir(), 'lottie-'));
   const animations = docs.layers ? { animation: docs } : docs, ids = Object.keys(animations);
@@ -408,8 +408,52 @@ export function writeDotLottie(url, docs, machines = {}, themes = {}) {
   }
   writeFileSync(join(dir, 'manifest.json'), JSON.stringify(manifest));
   rmSync(out, { force: true });
-  execFileSync('zip', ['-q', '-r', '-X', '-9', out, 'manifest.json', 'a', ...(manifest.stateMachines ? ['s'] : []), ...(manifest.themes ? ['t'] : []), ...new Set(Object.keys(media).map(f => dirname(f)))], { cwd: dir });
+  const tops = ['manifest.json', 'a', ...(manifest.stateMachines ? ['s'] : []), ...(manifest.themes ? ['t'] : []), ...new Set(Object.keys(media).map(f => dirname(f)))];
+  const walk = rel => (statSync(join(dir, rel)).isDirectory() ? readdirSync(join(dir, rel)).sort().flatMap(f => walk(`${rel}/${f}`)) : [[rel, readFileSync(join(dir, rel))]]);
+  zipFiles(out, tops.flatMap(walk));
   rmSync(dir, { recursive: true });
   const n = all.reduce((k, d) => k + d.layers.length, 0);
-  console.log(`${out.split('/').pop()}: ${ids.length > 1 ? ids.length + ' animations, ' : ''}${n} layers, ${Object.keys(machines).length} state machine(s)${themeIds.length ? `, ${themeIds.length} theme(s)` : ''}${Object.keys(media).length ? `, ${Object.keys(media).length} media file(s)` : ''}`);
+  console.log(`${basename(out)}: ${ids.length > 1 ? ids.length + ' animations, ' : ''}${n} layers, ${Object.keys(machines).length} state machine(s)${themeIds.length ? `, ${themeIds.length} theme(s)` : ''}${Object.keys(media).length ? `, ${Object.keys(media).length} media file(s)` : ''}`);
+}
+
+// ---------- zip, Chrome: Node only, so the same scripts run on macOS, Windows and Linux ----------
+const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? 0xEDB88320 ^ (n >>> 1) : n >>> 1; return n >>> 0; });
+const crc32 = b => { let c = ~0; for (const x of b) c = CRC[(c ^ x) & 255] ^ (c >>> 8); return ~c >>> 0; };
+// Writes a zip of [[name inside, Buffer], ...] (deflate, UTF-8 names, fixed 1980-01-01 date: same input, same bytes).
+export function zipFiles(out, files) {
+  const body = [], central = []; let at = 0;
+  for (const [name, data] of files) {
+    const n = Buffer.from(name), z = deflateRawSync(data, { level: 9 }), crc = crc32(data);
+    const local = Buffer.alloc(30), entry = Buffer.alloc(46);
+    local.writeUInt32LE(0x04034b50, 0); entry.writeUInt32LE(0x02014b50, 0); entry.writeUInt16LE(20, 4);
+    for (const [b, o] of [[local, 4], [entry, 6]]) {
+      b.writeUInt16LE(20, o); b.writeUInt16LE(0x800, o + 2); b.writeUInt16LE(8, o + 4); b.writeUInt16LE(0x21, o + 8);
+      b.writeUInt32LE(crc, o + 10); b.writeUInt32LE(z.length, o + 14); b.writeUInt32LE(data.length, o + 18); b.writeUInt16LE(n.length, o + 22);
+    }
+    entry.writeUInt32LE(at, 42);
+    body.push(local, n, z); central.push(entry, n); at += 30 + n.length + z.length;
+  }
+  const dir = Buffer.concat(central), end = Buffer.alloc(22);
+  end.writeUInt32LE(0x06054b50, 0); end.writeUInt16LE(files.length, 8); end.writeUInt16LE(files.length, 10);
+  end.writeUInt32LE(dir.length, 12); end.writeUInt32LE(at, 16);
+  writeFileSync(out, Buffer.concat([...body, dir, end]));
+}
+// Reads a zip (stored or deflate) into { name inside: Buffer }.
+export function unzipFiles(path) {
+  const b = readFileSync(path), e = b.lastIndexOf(Buffer.from([0x50, 0x4b, 5, 6])), out = {};
+  assert(e >= 0, `${path} is not a zip`);
+  for (let i = 0, p = b.readUInt32LE(e + 16); i < b.readUInt16LE(e + 10); i++) {
+    const nl = b.readUInt16LE(p + 28), off = b.readUInt32LE(p + 42), size = b.readUInt32LE(p + 20);
+    const start = off + 30 + b.readUInt16LE(off + 26) + b.readUInt16LE(off + 28), raw = b.subarray(start, start + size);
+    out[b.toString('utf8', p + 46, p + 46 + nl)] = b.readUInt16LE(p + 10) === 8 ? inflateRawSync(raw) : Buffer.from(raw);
+    p += 46 + nl + b.readUInt16LE(p + 30) + b.readUInt16LE(p + 32);
+  }
+  return out;
+}
+// Chrome or Chromium, or Edge (always there on Windows). $CHROME wins.
+export function findChrome() {
+  const win = ['PROGRAMFILES', 'PROGRAMFILES(X86)', 'LOCALAPPDATA'].map(k => process.env[k]).filter(Boolean)
+    .flatMap(b => [join(b, 'Google', 'Chrome', 'Application', 'chrome.exe'), join(b, 'Microsoft', 'Edge', 'Application', 'msedge.exe')]);
+  return [process.env.CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', '/Applications/Chromium.app/Contents/MacOS/Chromium',
+    ...win, '/usr/bin/google-chrome', '/usr/bin/chromium', '/usr/bin/chromium-browser'].find(p => p && existsSync(p));
 }
