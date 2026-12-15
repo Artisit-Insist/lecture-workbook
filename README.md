@@ -2,14 +2,24 @@
 
 마크다운 한 파일(`slides.md`)로 강사용 교안 슬라이드와 수강생용 실습 페이지를 HTML 한 파일에 담는 에이전트 스킬. 결과물은 인터넷 없이 열리고, 진도는 수강생 브라우저에만 저장된다. 쓰는 법은 `SKILL.md`에 있다.
 
-## 에이전트가 설치할 때 (사용자가 zip을 주며 "설치해 줘"라고 하면)
+## 내려받기
+
+**https://github.com/Artisit-Insist/lecture-workbook/releases/latest/download/lecture-workbook.zip**
+
+| 어디서 | 하는 법 |
+|---|---|
+| Claude 웹 | 위 zip을 받아 플러그인 → 추가 → 플러그인 업로드에 한 번 올린다. 이후 "실습 통합본 만들어줘" |
+| ChatGPT 웹 | 위 zip을 대화마다 채팅에 첨부하고 "압축 풀고 SKILL.md대로 만들어 줘" |
+| Codex·Claude Code 등 데스크톱 | 위 링크를 붙여 넣고 "이 스킬 설치해 줘". 이후 "실습 통합본 만들어줘" |
+
+## 에이전트가 설치할 때 (사용자가 zip이나 링크를 주며 "설치해 줘"라고 하면)
 
 사용자는 개발자가 아니다. 사용자에게 명령을 치게 하지 말고 아래를 직접 한다. 스킬 파일은 고치지 않는다.
 
 1. **파이썬 확인.** 윈도우는 `py --version`(없으면 `python --version`), 맥은 `python3 --version`. 3.9 이상이 없으면 그때만 사용자에게 아래 한 줄을 PowerShell(맥은 터미널)에 붙여 넣게 하고, 창을 닫았다 다시 연 뒤 알려 달라고 한다.
    - 윈도우: `winget install Python.Python.3.12` (Node는 필요 없다)
    - 맥: `xcode-select --install`
-2. **풀기.** 탐색기·Finder의 압축 풀기 대신 `py -m zipfile -e lecture-workbook.zip <임시폴더>`(맥은 `python3`)로 푼다. 한글 파일명이 깨지지 않는다.
+2. **풀기.** 링크를 받았으면 먼저 `py -c "import urllib.request as u; u.urlretrieve('https://github.com/Artisit-Insist/lecture-workbook/releases/latest/download/lecture-workbook.zip', 'lecture-workbook.zip')"`(맥은 `python3`)로 임시 폴더에 내려받는다. 탐색기·Finder의 압축 풀기 대신 `py -m zipfile -e lecture-workbook.zip <임시폴더>`(맥은 `python3`)로 푼다. 한글 파일명이 깨지지 않는다.
 3. **복사.** 풀린 `lecture-workbook` 폴더를 이름 그대로 자기 도구의 스킬 폴더에 넣는다(아래 "설치" 표). 이미 있으면 사용자에게 바꿔도 되는지 묻는다. 셸 명령이 다르면 `py -c "import shutil; shutil.copytree(r'<원본>', r'<대상>')"`로 복사해도 된다.
 4. **시험.** 설치한 폴더에서 `py -m unittest discover -s tests`(맥은 `python3`). 끝에 `OK`가 나와야 한다. 이어서 임시 폴더에 `new_deck.py` → `build.py` → `lint.py` → `check.py`를 돌린다. `check.py`가 종료 코드 2로 끝나면 화면 점검을 건너뛴 것이라 실패가 아니다.
 5. **알리기.** 쉬운 말로 짧게: 설치한 위치, 시험 결과(통과·건너뜀), 쓰는 법("실습 통합본 만들어줘"라고 말하면 된다), 도구를 다시 시작해야 스킬이 보일 수 있다는 점. 오류가 나면 우회하지 말고 오류 원문을 그대로 보여 준다.
