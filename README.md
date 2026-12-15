@@ -7,7 +7,7 @@
 사용자는 개발자가 아니다. 사용자에게 명령을 치게 하지 말고 아래를 직접 한다. 스킬 파일은 고치지 않는다.
 
 1. **파이썬 확인.** 윈도우는 `py --version`(없으면 `python --version`), 맥은 `python3 --version`. 3.9 이상이 없으면 그때만 사용자에게 아래 한 줄을 PowerShell(맥은 터미널)에 붙여 넣게 하고, 창을 닫았다 다시 연 뒤 알려 달라고 한다.
-   - 윈도우: `winget install Python.Python.3.12; winget install OpenJS.NodeJS.LTS`
+   - 윈도우: `winget install Python.Python.3.12` (Node는 필요 없다)
    - 맥: `xcode-select --install`
 2. **풀기.** 탐색기·Finder의 압축 풀기 대신 `py -m zipfile -e lecture-workbook.zip <임시폴더>`(맥은 `python3`)로 푼다. 한글 파일명이 깨지지 않는다.
 3. **복사.** 풀린 `lecture-workbook` 폴더를 이름 그대로 자기 도구의 스킬 폴더에 넣는다(아래 "설치" 표). 이미 있으면 사용자에게 바꿔도 되는지 묻는다. 셸 명령이 다르면 `py -c "import shutil; shutil.copytree(r'<원본>', r'<대상>')"`로 복사해도 된다.
