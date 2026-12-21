@@ -58,7 +58,10 @@ class Browser:
         # Chrome 은 빈 포트를 골라 user-data-dir/DevToolsActivePort 에 "포트\n/devtools/browser/…" 로 적는다
         port_file = Path(self.dir) / "DevToolsActivePort"
         while True:
-            lines = port_file.read_text(encoding="utf-8").split("\n") if port_file.exists() else []
+            try:  # 아직 없거나, 윈도우에서 Chrome 이 쓰는 도중이면 못 읽는다: 다시 본다
+                lines = port_file.read_text(encoding="utf-8").split("\n")
+            except OSError:
+                lines = []
             if len(lines) >= 2 and lines[1].strip():
                 break
             if self.p.poll() is not None:
@@ -285,7 +288,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    if hasattr(sys.stdout, "reconfigure"):  # 한글 윈도우 콘솔(cp949)에서 못 찍는 글자는 ? 로
-        sys.stdout.reconfigure(errors="replace")
-        sys.stderr.reconfigure(errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        for s in (sys.stdout, sys.stderr):  # 화면은 그대로(못 찍는 글자는 ?), 파이프·파일은 UTF-8: 에이전트가 UTF-8 로 읽는다
+            s.reconfigure(errors="replace", **({} if s.isatty() else {"encoding": "utf-8"}))
     sys.exit(main(sys.argv[1:]))

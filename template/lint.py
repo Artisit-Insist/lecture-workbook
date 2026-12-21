@@ -206,7 +206,7 @@ def main(argv):
 
 
 if __name__ == "__main__":
-    if hasattr(sys.stdout, "reconfigure"):  # 한글 윈도우 콘솔(cp949)에서 못 찍는 글자는 ? 로
-        sys.stdout.reconfigure(errors="replace")
-        sys.stderr.reconfigure(errors="replace")
+    if hasattr(sys.stdout, "reconfigure"):
+        for s in (sys.stdout, sys.stderr):  # 화면은 그대로(못 찍는 글자는 ?), 파이프·파일은 UTF-8: 에이전트가 UTF-8 로 읽는다
+            s.reconfigure(errors="replace", **({} if s.isatty() else {"encoding": "utf-8"}))
     sys.exit(main(sys.argv[1:]))

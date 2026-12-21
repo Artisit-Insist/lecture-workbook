@@ -248,7 +248,7 @@ class BuildTest(unittest.TestCase):
         err = io.StringIO()
         with contextlib.redirect_stderr(err), self.assertRaises(SystemExit):
             _build(make_deck(), md="nowhere/x.md")
-        self.assertIn("nowhere/x.md", err.getvalue())
+        self.assertIn(str(Path("nowhere/x.md")), err.getvalue())  # 윈도우는 nowhere\\x.md
 
     def test_check_script_before_last_body_only(self):
         d = make_deck()

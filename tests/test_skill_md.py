@@ -38,7 +38,7 @@ class SkillMdTest(unittest.TestCase):
 class CheckWithoutBrowserTest(unittest.TestCase):
     def test_missing_chrome_exits_2_with_one_line(self):
         env = dict(os.environ, CHROME=str(ROOT / "없는-브라우저"))
-        r = subprocess.run([sys.executable, str(ROOT / "template" / "check.py")], capture_output=True, text=True, env=env)
+        r = subprocess.run([sys.executable, str(ROOT / "template" / "check.py")], capture_output=True, encoding="utf-8", env=env)
         self.assertEqual(r.returncode, 2)
         self.assertNotIn("Traceback", r.stderr)
         self.assertEqual(len(r.stderr.strip().splitlines()), 1, r.stderr)

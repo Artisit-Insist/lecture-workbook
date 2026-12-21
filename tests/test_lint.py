@@ -227,7 +227,7 @@ class FinalRulesTest(Base):
 class CliTest(Base):
     def run_cli(self, *args, cwd=None):
         return subprocess.run([sys.executable, str(ROOT / "template" / "lint.py"), *args],
-                              capture_output=True, text=True, cwd=cwd)
+                              capture_output=True, encoding="utf-8", cwd=cwd)
 
     def test_bad_deck_exit_1_and_format(self):
         r = self.run_cli("--md", str(FIX / "bad.md"))

@@ -86,6 +86,12 @@ class SlidesEncodingTest(unittest.TestCase):
         self.assertEqual(r.returncode, 1)
         self.assertIn("UTF-8", r.stdout)
 
+    def test_piped_output_is_utf8_whatever_the_locale(self):
+        # 에이전트는 명령 출력을 UTF-8 로 읽는다. 로캘 인코딩(영문 윈도우 cp1252, 한글 윈도우 cp949)으로 쓰면 깨져 보인다
+        r = run([str(TPL / "lint.py")], ROOT, LC_ALL="C", PYTHONCOERCECLOCALE="0", PYTHONUTF8="0")
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout.strip(), "문제 없음")
+
     def test_output_bytes_do_not_depend_on_os(self):
         d = self.deck()
         self.assertEqual(run(["build.py"], d).returncode, 0)
