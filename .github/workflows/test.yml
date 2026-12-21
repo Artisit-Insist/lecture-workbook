@@ -1,0 +1,48 @@
+# 맥과 윈도우에서 실제로 도는지 올릴 때마다 확인한다(윈도우는 Chrome 과, 기본으로 깔린 Edge 둘 다).
+name: test
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, python: "3.9" }   # README 가 약속한 가장 낮은 버전
+          - { os: windows-latest, python: "3.12" }  # 사용자 설치 안내의 버전
+          - { os: macos-latest, python: "3.12" }
+    runs-on: ${{ matrix.os }}
+    defaults:
+      run:
+        shell: bash   # 줄마다 실패를 잡는다(pwsh 는 마지막 명령의 종료 코드만 본다)
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: 스킬 자체 시험
+        run: python -m unittest discover -s tests
+      - name: 새 강의 → 빌드 → 점검 → 화면 점검
+        run: |
+          python new_deck.py "../시험 강의"
+          cd "../시험 강의"
+          python build.py
+          python lint.py
+          python check.py   # 건너뜀(종료 코드 2)도 여기서는 실패로 본다
+      - name: 화면 점검을 Edge 로 한 번 더 (윈도우 기본 브라우저)
+        if: runner.os == 'Windows'
+        run: |
+          cd "../시험 강의"
+          CHROME="C:/Program Files (x86)/Microsoft/Edge/Application/msedge.exe" python check.py
+      - name: Lottie 아이콘을 Node 로 다시 만들어 그걸로 화면 점검
+        run: |
+          node icons-src/copy.mjs
+          node icons-src/done.mjs
+          node icons-src/timer.mjs
+          python new_deck.py "../시험 강의 2"
+          cd "../시험 강의 2"
+          python check.py

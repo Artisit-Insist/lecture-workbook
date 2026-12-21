@@ -8,7 +8,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from wb_parse import parse, parse_meta, split_pages, cut_notes, LAB_MARK, KIND_MARK  # noqa: E402
+from wb_parse import parse, parse_meta, read_md, split_pages, cut_notes, LAB_MARK, KIND_MARK  # noqa: E402
 
 NUM_UNIT = re.compile(r"\d[\d,.]*\s*(%|명|원|배|건|억|만)")
 ERR, WARN = "오류", "경고"
@@ -102,9 +102,12 @@ def lint(folder, md=None):
     res = []
     add = lambda level, page, msg: res.append({"level": level, "page": page, "msg": msg})
     try:
-        text = md_path.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError):
+        text = read_md(md_path)
+    except OSError:
         add(ERR, 0, "%s 파일을 읽을 수 없습니다. 파일이 있는지 확인하세요." % md_path.name)
+        return res
+    except ValueError as e:
+        add(ERR, 0, str(e))
         return res
     deck = parse(text)
     pages = deck["pages"]

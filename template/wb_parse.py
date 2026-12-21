@@ -17,6 +17,21 @@ STAT = re.compile(r"^::\s+\S")
 BLOCK_START = re.compile(r"^(#{1,6}\s|>\s?|\s*[-*]\s|\s*\d+\.\s|`{3,}|~{3,}|\s*\||::|\^\s|@\w+|\+\+\+\s*$|\?\?\?)")
 
 
+def read_md(path):
+    """slides.md 를 글자로 읽는다. UTF-8 이 기본이고, 윈도우 도구가 흔히 만드는 BOM 붙은 UTF-8·UTF-16·CP949 도 받는다.
+
+    어느 것으로도 못 읽으면 ValueError(사람이 읽을 한 줄).
+    """
+    with open(path, "rb") as f:
+        raw = f.read()
+    for enc in (("utf-16",) if raw[:2] in (b"\xff\xfe", b"\xfe\xff") else ("utf-8-sig", "cp949")):
+        try:
+            return raw.decode(enc)
+        except UnicodeDecodeError:
+            pass
+    raise ValueError("%s 파일의 글자 인코딩을 알 수 없습니다. UTF-8 로 다시 저장하세요." % getattr(path, "name", path))
+
+
 def fence_close(line, ch, n):
     """닫는 펜스 줄인가: 같은 글자 n개 이상이고 그 외 글자가 없다."""
     s = line.strip()

@@ -53,6 +53,50 @@ class NewDeckTest(unittest.TestCase):
             shutil.rmtree(d)
 
 
+class SlidesEncodingTest(unittest.TestCase):
+    """윈도우 도구(PowerShell 5.1 의 Set-Content·Out-File·>)는 slides.md 를 BOM 붙은 UTF-8, UTF-16, CP949 로 저장하곤 한다."""
+
+    def deck(self):
+        d = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, d)
+        r = run([str(ROOT / "new_deck.py"), str(d / "강의")], ROOT)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        return d / "강의"
+
+    def test_bom_utf16_cp949_build_like_utf8(self):
+        for enc in ("utf-8-sig", "utf-16", "cp949"):
+            d = self.deck()
+            text = (d / "slides.md").read_text(encoding="utf-8")
+            (d / "slides.md").write_bytes(text.encode(enc, errors="replace"))
+            for script in ("build.py", "lint.py"):
+                r = run([script], d)
+                self.assertEqual(r.returncode, 0, "%s %s: %s%s" % (enc, script, r.stdout, r.stderr))
+            page = (d / "dist" / "index.html").read_text(encoding="utf-8")
+            self.assertIn("<title>AI로 회의록 정리하기</title>", page, enc)
+            self.assertNotIn("workbook\ntitle:", page, enc)  # 머리말이 본문으로 새지 않는다
+
+    def test_unknown_encoding_says_so_in_one_line(self):
+        d = self.deck()
+        (d / "slides.md").write_bytes(b"# \xff\xff\xff")
+        r = run(["build.py"], d)
+        self.assertEqual(r.returncode, 1)
+        self.assertNotIn("Traceback", r.stderr)
+        self.assertIn("UTF-8", r.stderr)
+        r = run(["lint.py"], d)
+        self.assertEqual(r.returncode, 1)
+        self.assertIn("UTF-8", r.stdout)
+
+    def test_output_bytes_do_not_depend_on_os(self):
+        d = self.deck()
+        self.assertEqual(run(["build.py"], d).returncode, 0)
+        self.assertNotIn(b"\r\n", (d / "dist" / "index.html").read_bytes())  # 윈도우 글자 모드는 줄바꿈을 바꿔 쓴다
+        sys.path.insert(0, str(TPL))
+        import build
+        with mock.patch.object(build.mimetypes, "guess_type", return_value=("application/vnd.ms-excel", None)):  # 엑셀 깔린 윈도우
+            self.assertEqual(build.mime_of("표.CSV"), "text/csv")
+            self.assertEqual(build.mime_of("그림.webp"), "image/webp")
+
+
 class CheckOnWindowsTest(unittest.TestCase):
     def test_finds_edge_on_windows(self):
         # 윈도우에는 Edge 가 늘 깔려 있다. CHROME 을 안 적어도 Program Files 에서 찾아야 한다

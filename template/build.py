@@ -5,7 +5,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
-from wb_parse import parse  # noqa: E402
+from wb_parse import parse, read_md  # noqa: E402
 from wb_render import render  # noqa: E402
 
 LIMIT = 5 * 1024 * 1024
@@ -37,8 +37,13 @@ def is_utf8(raw):
         return False
 
 
+MIME = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".gif": "image/gif", ".webp": "image/webp",
+        ".svg": "image/svg+xml", ".avif": "image/avif", ".csv": "text/csv"}
+
+
 def mime_of(name):
-    return mimetypes.guess_type(name)[0] or "application/octet-stream"
+    # 흔한 것은 여기서 정한다: mimetypes 는 윈도우 레지스트리·파이썬 버전에 따라 답이 달라진다(.csv 가 엑셀, .webp 없음)
+    return MIME.get(Path(name).suffix.lower()) or mimetypes.guess_type(name)[0] or "application/octet-stream"
 
 
 def js_json(obj):
@@ -118,7 +123,10 @@ def build(folder, check=False, md=None):
     md_path = Path(md) if md else folder / "slides.md"
     if not md_path.is_file():
         fail("빌드 오류: %s 파일이 없습니다." % md_path)
-    deck = parse(md_path.read_text(encoding="utf-8"))
+    try:
+        deck = parse(read_md(md_path))
+    except ValueError as e:
+        fail("빌드 오류: %s" % e)
     r = render(deck)
     meta = deck["meta"]
 
@@ -162,7 +170,7 @@ def build(folder, check=False, md=None):
 
     out = folder / "dist" / ("check.html" if check else "index.html")
     out.parent.mkdir(exist_ok=True)
-    out.write_text(page, encoding="utf-8")
+    out.write_bytes(page.encode("utf-8"))  # 글자 모드로 쓰면 윈도우에서 줄바꿈이 바뀌어 결과가 OS 마다 달라진다
     size = out.stat().st_size
     print("dist/%s — %.2fMB (장 %d개)" % (out.name, size / 1024 / 1024, len(r["seq"])))
     if size > LIMIT:
